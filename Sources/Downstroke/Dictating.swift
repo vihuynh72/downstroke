@@ -18,22 +18,36 @@ final class Dictating {
         func sincePress() -> Duration { watch?.sincePress ?? .zero }
         // Read anew for every dictation, because the person can change the list at any time.
         var names = Words().alikes()
+        // Those that stand in the window in which somebody talks.
+        var seen = Task { [String]() }
+        var last = ""
         let session = Session(parts: .init(
             listener: listener, archive: archive, show: bar.show,
             place: { await desk.place(sincePress: sincePress()) },
             tidied: { text, place in
-                names = Words().alikes()
+                names = Words().alikes(onScreen: await seen.value)
                 return await tidy.tidied(text, for: PlaceKind(place), names: names, within: .milliseconds(400))
             },
             fitted: { text, place in
                 guard case .text(let before, _, let after) = place.field else { return text }
-                return Fit.fitted(text, before: before, after: after) { !names.stand(atTheStartOf: text) && Fit.isKnown($0) }
+                return Fit.fitted(text, before: before, after: after, last: PlaceKind(place) == .chat ? last : nil) { !names.stand(atTheStartOf: text) && Fit.isKnown($0) }
             },
             write: { text, place, isBehindSelection in try await desk.insert(text, at: place, behindSelection: isBehindSelection, sincePress: sincePress()) },
-            written: { [learner] in learner.watch($0) { await desk.textNow() } },
+            written: { [learner] in
+                last = $0
+                learner.watch($0) { await desk.textNow() }
+            },
             takesEscape: { watch?.takesEscape = $0 },
             rewrite: { text, place in try await desk.replace(with: text, sincePress: sincePress(), at: place) },
-            warmUp: { mode in if mode == .scribe { scribe.warmUp() } else { Task { await tidy.getReady() } } },
+            warmUp: { mode in
+                if mode == .scribe { return scribe.warmUp() }
+                Task { await tidy.getReady() }
+                // Other apps answer when they like, so it is read while the person talks.
+                seen = Task.detached {
+                    let place = await desk.place()
+                    return SoundAlikes.names(in: OpenText.read(place, isChat: PlaceKind(place) == .chat))
+                }
+            },
             scribe: { said, place in
                 let last = await desk.lastText(sincePress: sincePress())
                 return try await scribe.run(ScribeJob(said, at: place, last: last.map { $0.age < .seconds(300) ? $0.text : "" } ?? ""))

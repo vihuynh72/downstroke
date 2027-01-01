@@ -7,8 +7,12 @@ public enum Fit {
     /// space, a small letter in the middle of a sentence, and no full stop when the line goes on.
     /// `isKnown` says whether a word is an everyday one as it is written. Whoever has a list of names says no to them, because
     /// "notion" and "slack" are words as well.
-    public static func fitted(_ text: String, before: String?, after: String?, isKnown: (String) -> Bool = Fit.isKnown) -> String {
+    /// `last` is a message from here that was left without its full stop, as people do. When it goes on after all, it gets one.
+    public static func fitted(_ text: String, before: String?, after: String?, last: String? = nil, isKnown: (String) -> Bool = Fit.isKnown) -> String {
         guard let first = text.first, !first.isWhitespace else { return text }
+        if let before, let last, let end = last.last, end.isLetter || end.isNumber, before.hasSuffix(last) {
+            return "." + fitted(text, before: before + ".", after: after, isKnown: isKnown)
+        }
         let line = (before ?? "").split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last!, goesOn = isInASentence(line)
         var text = goesOn ? startingSmall(text, behind: line, isKnown) : text
         if let last = line.last, !last.isWhitespace, !opens(line), !closing.contains(first) { text = " " + text }
