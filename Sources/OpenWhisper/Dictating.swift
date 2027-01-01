@@ -90,6 +90,7 @@ final class Dictating {
         _ = await AVCaptureDevice.requestAccess(for: .audio)
         await closeWillow()
         await model
+        await session.bringBack()
         guard isSettingUp else { return }
         session.mention("Hold fn and talk, or press it twice", sign: "mic")
         // Its sign can be hidden, because the menu bar is full.

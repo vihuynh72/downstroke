@@ -47,11 +47,11 @@ private final class Tape: SoundSource {
 
 /// Writes "la" for every syllable.
 private actor Singer: Hearing {
-    private(set) var loads = 0, isLoaded = false
+    private(set) var loads = 0, isLoaded = false, isDeaf = false
     /// How many seconds it was given each time.
     private(set) var reads: [Double] = []
-    /// Cannot read for once.
-    var stumbles = false
+    /// What it cannot read, by its length in seconds, and how many times.
+    private var stumbles: [ClosedRange<Double>] = []
     private var isHeld: Bool, held: [CheckedContinuation<Void, Never>] = []
     private var trouble: String?
 
@@ -66,17 +66,19 @@ private actor Singer: Hearing {
     }
 
     func read(_ sound: [Float]) throws -> String {
-        reads.append(Double(sound.count) / 16_000)
-        guard isLoaded, !stumbles else {
-            stumbles = false
-            throw HearingError("It was not read")
-        }
-        return Array(repeating: "la", count: sound.count { abs($0) > 0.05 } / 1120).joined(separator: " ")
+        let seconds = Double(sound.count) / 16_000, stumble = stumbles.firstIndex { $0.contains(seconds) }
+        reads.append(seconds)
+        if let stumble { stumbles.remove(at: stumble) }
+        guard isLoaded, stumble == nil else { throw HearingError("It was not read") }
+        return isDeaf ? "" : Array(repeating: "la", count: sound.count { abs($0) > 0.05 } / 1120).joined(separator: " ")
     }
 
-    func stumble() { stumbles = true }
+    func stumble(over lengths: ClosedRange<Double>...) { stumbles = lengths }
 
     func rest() { isLoaded = false }
+
+    /// Does not understand a word from now on.
+    func beDeaf() { isDeaf = true }
 
     func release(trouble: String? = nil) {
         (isHeld, self.trouble) = (false, trouble)
@@ -85,11 +87,18 @@ private actor Singer: Hearing {
     }
 }
 
-@Suite(.timeLimit(.minutes(1))) struct ListenerTests {
+@Suite(.timeLimit(.minutes(1))) final class ListenerTests {
+    private let drafts = URL.temporaryDirectory.appending(path: "listener-\(UUID().uuidString)")
+    private var files: [String] { (try? FileManager.default.contentsOfDirectory(atPath: drafts.path)) ?? [] }
+
+    deinit { try? FileManager.default.removeItem(at: drafts) }
+
     private func listener(_ tape: Tape, _ singer: Singer = Singer(), mayListen: Bool = true, modelStays: Duration = .seconds(600)) -> Listener {
         var parts = Listener.Parts()
         parts.ears = singer
-        parts.models = URL.temporaryDirectory
+        (parts.models, parts.drafts) = (URL.temporaryDirectory, drafts)
+        // What is loud for more than half a second is a voice here.
+        parts.hasVoice = { $0.count { abs($0) > 0.05 } > 5600 }
         parts.mayListen = { mayListen }
         parts.source = { tape.connect($0, $1) }
         parts.modelStays = modelStays
@@ -265,15 +274,65 @@ private actor Singer: Hearing {
         #expect(await singer.reads.count == 2)
     }
 
-    @Test func aPieceThatCouldNotBeReadIsReadAgain() async throws {
+    /// Eleven minutes must not be lost because of half a minute.
+    @Test(arguments: [(1, 378...380, nil), (2, 78...82, "A part of it could not be read")])
+    func aPieceThatCannotBeReadDoesNotTakeTheOthersAlong(times: Int, syllables: ClosedRange<Int>, problem: String?) async throws {
         let tape = Tape(), singer = Singer(), listener = listener(tape, singer)
-        await singer.stumble()
+        await times == 1 ? singer.stumble(over: 30...35) : singer.stumble(over: 30...35, 30...35)
         try await listener.begin()
-        tape.play(36, loud: true)
-        #expect(await soon { await !singer.reads.isEmpty })
+        tape.play(35, loud: true)
+        tape.play(0.15, loud: false)
+        tape.play(3, loud: true)
         tape.play(0.2, loud: false)
         let heard = await listener.finish()
-        #expect(heard.text.split(separator: " ").count == 360 && heard.problem == nil)
+        #expect(heard.problem == problem && heard.seconds > 38)
+        #expect(syllables.contains(heard.text.split(separator: " ").count))
+    }
+
+    @Test func tellsAVoiceThatNobodyUnderstoodFromACough() async throws {
+        let tape = Tape(), singer = Singer(), listener = listener(tape, singer)
+        for (syllables, hadVoice) in [(1, false), (9, true)] {
+            await singer.beDeaf()
+            try await listener.begin()
+            tape.play(Double(syllables) / 10, loud: true)
+            tape.play(0.2, loud: false)
+            let heard = await listener.finish()
+            #expect(heard.text.isEmpty && heard.problem == nil && heard.hadVoice == hadVoice)
+        }
+    }
+
+    // MARK: When the app ends in the middle
+
+    @Test func whatSomebodyIsSayingIsOnTheDiskUntilItsTextIsSaved() async throws {
+        let tape = Tape(), listener = listener(tape)
+        try await listener.begin()
+        tape.play(2, loud: true)
+        #expect(await soon { files.count == 1 })
+        #expect(await listener.leftOver().isEmpty)
+        tape.play(0.2, loud: false)
+        let heard = await listener.finish()
+        #expect(files.count == 1)
+        heard.discardDraft()
+        #expect(await soon { files.isEmpty })
+    }
+
+    @Test func whatWasLeftBehindIsReadAtTheNextStart() async throws {
+        let tape = Tape(), listener = listener(tape)
+        try await listener.begin()
+        tape.play(2.5, loud: true)
+        #expect(await soon { files.count == 1 })
+        try await Task.sleep(for: .milliseconds(100))
+        // A file without a lock, like one of an app that was killed.
+        let left = drafts.appending(path: "1700000000000.pcm")
+        try FileManager.default.copyItem(at: drafts.appending(path: files[0]), to: left)
+        await listener.drop()
+        for (syllables, problem) in [(18...23, nil), (0...0, "What you said could not be read")] {
+            let found = await listener.leftOver()
+            #expect(found.map(\.start) == [Date(timeIntervalSince1970: 1_700_000_000)])
+            #expect(found.allSatisfy { syllables.contains($0.heard.text.split(separator: " ").count) && $0.heard.problem == problem && $0.heard.seconds >= 2 })
+        }
+        await listener.leftOver().first?.heard.discardDraft()
+        #expect(await soon { files.isEmpty })
     }
 
     @Test func whatIsDroppedIsForgotten() async throws {
@@ -281,7 +340,7 @@ private actor Singer: Hearing {
         try await listener.begin()
         tape.play(0.3, loud: true)
         await listener.drop()
-        #expect(!tape.isOpen)
+        #expect(!tape.isOpen && files.isEmpty)
         #expect(await listener.finish() == Heard())
         try await listener.begin()
         tape.play(0.1, loud: true)

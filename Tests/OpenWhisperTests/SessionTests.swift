@@ -39,6 +39,7 @@ private actor Reader: Hearing {
     /// What happens when a text is written.
     private var write: (String) async throws -> Void = { _ in }
     private lazy var archive = Archive(folder: folder)
+    private var drafts: URL { folder.appending(path: "drafts") }
     /// Where the cursor is, what Scribe makes of an order, and what has taken the place of the text before it.
     private var place = Place(app: "Notes", bundle: "com.apple.Notes", window: "Ideas"), rewritten: [String] = []
     private var scribe: (String) async throws -> ScribeAnswer = { ScribeAnswer(kind: .write, text: $0) }
@@ -50,6 +51,7 @@ private actor Reader: Hearing {
         var hearing = Listener.Parts()
         hearing.ears = Reader(texts)
         hearing.mayListen = { true }
+        hearing.drafts = drafts
         hearing.source = { [rooms] onAudio, onFailure in
             let room = Room(onAudio, onFailure, isBroken: isBroken, isSlow: isSlow)
             rooms.withLock { $0.append(room) }
@@ -133,6 +135,20 @@ private actor Reader: Hearing {
         try? await Task.sleep(for: .milliseconds(50))
         session.take(.finish)
         #expect(await soon { shown.last == .hidden } && written == ["hello"])
+    }
+
+    /// One is from an app that ended in the middle, and one was a slip.
+    @Test func whatWasSaidWhenTheAppEndedIsInTheHistory() async throws {
+        try FileManager.default.createDirectory(at: drafts, withIntermediateDirectories: true)
+        for (name, seconds) in [("1700000000000", 3), ("1700000060000", 1)] {
+            try Data(count: seconds * 64_000).write(to: drafts.appending(path: name + ".pcm"))
+        }
+        let session = session(["hello", ""])
+        await session.bringBack()
+        #expect(await archive.recent(9).map { "\($0.text) \($0.date.timeIntervalSince1970) \($0.seconds)" } == ["hello 1700000000.0 3.0"])
+        #expect(shown.last == .notice("Found what you said before openwhisper quit. It is in your texts", sign: "tray.and.arrow.down"))
+        #expect(written.isEmpty)
+        #expect(await soon { (try? FileManager.default.contentsOfDirectory(atPath: drafts.path)) == [] })
     }
 
     @Test func twoQuickOnesAreBothWrittenInTheirOrder() async {

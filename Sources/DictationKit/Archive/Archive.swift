@@ -116,7 +116,7 @@ public actor Archive {
     /// Removes every text and sound. What else lies in the folder stays.
     public func deleteAll() throws {
         try sounds.sync {
-            for name in ["texts", "sounds"] {
+            for name in ["texts", "sounds", "drafts"] {
                 let url = folder.appending(path: name)
                 if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
             }

@@ -176,13 +176,14 @@ final class Session {
 
     private func write(_ heard: Heard, of talk: Talk, at place: Place) async {
         if let problem = heard.problem { tell(problem, sign: "exclamationmark") }
-        // Sound that could not be read is kept too, when it is more than a slip.
-        guard !heard.text.isEmpty || heard.problem != nil && heard.seconds > shortest else { return }
+        guard isWorthKeeping(heard) else { return heard.discardDraft() }
+        if heard.text.isEmpty, heard.problem == nil { tell("I did not hear any words", sign: "waveform.slash") }
         // First of all it is kept, whatever comes after.
         do {
             try await parts.archive.keep(Dictation(id: talk.id, date: talk.start, seconds: heard.seconds, heard: heard.text, text: heard.text,
                                                    app: place.app, bundle: place.bundle, isScribe: talk.mode == .scribe),
                                          sound: heard.sound)
+            heard.discardDraft()
         } catch {
             tell("Your text could not be saved: \(error.localizedDescription)", sign: "externaldrive.badge.xmark")
         }
@@ -193,6 +194,28 @@ final class Session {
             talk.mode == .scribe ? try await scribe(heard.text, of: talk, at: place) : try await dictate(heard.text, of: talk, at: place)
         } catch is CancellationError {
         } catch { tell(error) }
+    }
+
+    /// A voice is kept also when nobody could make out a word. Without one, a short sound was a slip.
+    private func isWorthKeeping(_ heard: Heard) -> Bool {
+        !heard.text.isEmpty || heard.hadVoice || heard.problem != nil && heard.seconds > shortest
+    }
+
+    /// Puts into the history what somebody was saying when the app ended in the middle.
+    func bringBack() async {
+        var isFound = false
+        for (start, heard) in await parts.listener.leftOver() {
+            let dictation = Dictation(date: start, seconds: heard.seconds, heard: heard.text, text: heard.text)
+            if isWorthKeeping(heard) {
+                // Otherwise it comes back at the next start.
+                guard (try? await parts.archive.keep(dictation, sound: heard.sound)) != nil else { continue }
+                isFound = true
+            }
+            heard.discardDraft()
+        }
+        guard isFound else { return }
+        onText()
+        mention("Found what you said before openwhisper quit. It is in your texts", sign: "tray.and.arrow.down")
     }
 
     private func dictate(_ said: String, of talk: Talk, at place: Place) async throws {

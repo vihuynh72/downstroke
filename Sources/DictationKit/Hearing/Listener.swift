@@ -2,18 +2,25 @@ import AVFoundation
 
 /// What somebody said while the key was down.
 public struct Heard: Equatable, Sendable {
-    /// Empty when nobody spoke.
+    /// Empty when nobody spoke, or nobody could be understood.
     public var text: String
     /// Everything the microphone heard, at 16 kHz. It is there also when it could not be read.
     public var sound: [Float]
     /// Why the text is missing or not whole, in one line for the person.
     public var problem: String?
+    /// Whether somebody spoke. A cough is no voice.
+    public var hadVoice: Bool
+    var draft: Draft?
 
-    public init(text: String = "", sound: [Float] = [], problem: String? = nil) {
-        (self.text, self.sound, self.problem) = (text, sound, problem)
+    public init(text: String = "", sound: [Float] = [], problem: String? = nil, hadVoice: Bool = false) {
+        (self.text, self.sound, self.problem, self.hadVoice) = (text, sound, problem, hadVoice)
     }
 
     public var seconds: Double { Double(sound.count) / Double(VoiceMeter.sampleRate) }
+
+    /// To be called once the text and the sound are saved, or when nobody wants them. Until then the sound is on the disk as well, and
+    /// after the next start `leftOver` brings it back.
+    public func discardDraft() { draft?.discard() }
 }
 
 /// Hears somebody from `begin` to `finish` and turns what they said into text, on this Mac.
@@ -22,11 +29,15 @@ public actor Listener {
     public struct Parts: Sendable {
         public var ears: any Hearing = Ears()
         public var models = Archive.standardFolder.appending(path: "models")
+        /// Where the sound of a dictation is until its text is saved.
+        public var drafts = Archive.standardFolder.appending(path: "drafts")
         public var mayListen: @Sendable () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) }
         public var source: @Sendable (_ onAudio: @escaping @Sendable ([Float], Double) -> Void,
                                       _ onFailure: @escaping @Sendable (String) -> Void) -> any SoundSource = {
             Microphone(onAudio: $0, onFailure: $1)
         }
+        /// Whether somebody speaks in a sound.
+        public var hasVoice: @Sendable ([Float]) -> Bool = { VoiceFinder.voice(in: $0) != nil }
         /// How long the model stays in memory after the last dictation.
         public var modelStays = Duration.seconds(600)
 
@@ -47,7 +58,7 @@ public actor Listener {
 
     /// One dictation, until its sound is complete.
     private final class Recording {
-        let microphone: any SoundSource
+        let microphone: any SoundSource, draft: Draft
         let feed: Audio.Continuation
         /// Ends with the sound. Nil until the microphone is open.
         var listening: Task<Void, Never>?
@@ -59,8 +70,8 @@ public actor Listener {
         /// The text since the last cut, while nobody speaks.
         var guess: Task<String, Error>?
 
-        init(_ microphone: any SoundSource, _ feed: Audio.Continuation) {
-            (self.microphone, self.feed) = (microphone, feed)
+        init(_ microphone: any SoundSource, _ draft: Draft, _ feed: Audio.Continuation) {
+            (self.microphone, self.draft, self.feed) = (microphone, draft, feed)
         }
     }
 
@@ -91,19 +102,21 @@ public actor Listener {
     /// dictation that came after.
     @discardableResult
     public func begin(onLoss: @escaping @Sendable (String) -> Void = { _ in }) async throws -> Bool {
-        drop()
+        // What was said before this is still on the disk.
+        if let recording { close(recording) }
         resting?.cancel()
         Task { try? await load() }
 
-        let (audio, feed) = Audio.makeStream(), converter = SpeechConverter()
+        let (audio, feed) = Audio.makeStream(), converter = SpeechConverter(), draft = Draft(in: parts.drafts)
         let microphone = parts.source(
             { [meter] sound, rate in
                 let samples = converter.convert(sound, from: rate)
                 meter.hear(samples, at: Date.timeIntervalSinceReferenceDate)
+                draft.add(samples)
                 feed.yield(samples)
             },
             { feed.finish(throwing: HearingError($0)) })
-        let recording = Recording(microphone, feed)
+        let recording = Recording(microphone, draft, feed)
         self.recording = recording
         if !mayListen { mayListen = await parts.mayListen() }
         // Meanwhile the key can have gone up.
@@ -181,15 +194,28 @@ public actor Listener {
         recording.joints.append(read(cut - Self.around..<cut + Self.around, of: recording))
     }
 
-    /// Reads what is left, and puts it together with what was read while the person talked.
-    private func text(of recording: Recording) async throws -> String {
+    /// Reads what is left, and puts it together with what was read while the person talked. One piece that cannot be read does not
+    /// take the others along: then `isWhole` is false.
+    private func text(of recording: Recording) async throws -> (text: String, isWhole: Bool) {
         readJoint(of: recording)
         readPiece(upTo: recording.sound.count, of: recording)
-        var text = try await recording.pieces[0].value
-        for (piece, joint) in zip(recording.pieces.dropFirst(), recording.joints) {
-            text = try await joined(text, piece.value, across: joint.value)
+        // Without the model none can be read, and trying it with each of them could take minutes.
+        try await load()
+        var text = "", failure: Error?, isAfterGap = true, start = 0
+        for (i, piece) in recording.pieces.enumerated() {
+            let part = start..<recording.cuts[i]
+            start = part.upperBound
+            do {
+                // What has failed is read once more.
+                let next = if let text = try? await piece.value { text } else { try await read(part, of: recording).value }
+                text = joined(text, next, across: isAfterGap ? "" : (try? await recording.joints[i - 1].value) ?? "")
+                isAfterGap = false
+            } catch {
+                (failure, isAfterGap) = (error, true)
+            }
         }
-        return text
+        if text.isEmpty, let failure { throw failure }
+        return (text, failure == nil)
     }
 
     /// Closes the microphone once the last word is over, and returns what was said since `begin`.
@@ -209,24 +235,56 @@ public actor Listener {
         await listening.value
         limit.cancel()
         close(recording)
+        // The app can end while it reads, too.
+        recording.draft.flush()
         var heard = Heard(sound: recording.sound, problem: recording.problem)
+        heard.draft = recording.draft
         do {
-            if let text = try? await text(of: recording) {
-                heard.text = text
-            } else {
-                // One piece has failed, perhaps long ago. So everything is read once more.
-                heard.text = try await read(heard.sound.indices, of: recording).value
-            }
+            let (text, isWhole) = try await text(of: recording)
+            heard.text = text
+            if !isWhole { heard.problem = "A part of it could not be read" }
         } catch {
             heard.problem = error.localizedDescription
         }
+        await lookForVoice(in: &heard)
         restLater()
         return heard
     }
 
+    /// Only an empty text leaves it open whether somebody spoke.
+    private func lookForVoice(in heard: inout Heard) async {
+        let sound = heard.sound, hasVoice = parts.hasVoice
+        heard.hadVoice = if heard.text.isEmpty { await Task.detached { hasVoice(sound) }.value } else { true }
+    }
+
+    /// What somebody was saying when the app ended before it was saved, and when they began, the oldest first. To be called once after the
+    /// start. Each has to be saved and its draft discarded, as after `finish`.
+    public func leftOver() async -> [(start: Date, heard: Heard)] {
+        // Without the model they stay where they are until the next start.
+        guard (try? await load()) != nil else { return [] }
+        var all: [(start: Date, heard: Heard)] = []
+        for (draft, sound, isNew) in Draft.leftBehind(in: parts.drafts) {
+            var heard = Heard(sound: sound)
+            heard.draft = draft
+            do {
+                // If the app has ended over it once, it would do so at every start.
+                guard isNew else { throw HearingError("What you said could not be read") }
+                heard.text = try await parts.ears.read(sound)
+            } catch {
+                heard.problem = error.localizedDescription
+            }
+            await lookForVoice(in: &heard)
+            all.append((draft.start, heard))
+        }
+        return all
+    }
+
     /// Closes the microphone and forgets what was said.
     public func drop() {
-        if let recording { close(recording) }
+        if let recording {
+            close(recording)
+            recording.draft.discard()
+        }
         recording = nil
         restLater()
     }
