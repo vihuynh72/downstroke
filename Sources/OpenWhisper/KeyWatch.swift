@@ -134,7 +134,7 @@ final class KeyWatch: @unchecked Sendable {
             lastPress.store(DispatchTime.now().uptimeNanoseconds, ordering: .relaxed)
             // A key that was down before the talk key goes on repeating, which is no shortcut.
             guard type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return }
-            take(.other(withControl: withControl), at: time)
+            take(.other, at: time)
         }
     }
 

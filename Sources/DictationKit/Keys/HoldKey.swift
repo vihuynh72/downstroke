@@ -35,7 +35,7 @@ public struct HoldKey: Sendable {
         case release
         case control(isDown: Bool)
         /// A key that does something goes down. Shift, Command and the like do nothing by themselves.
-        case other(withControl: Bool)
+        case other
         case escape
         /// Time has passed, and this is what macOS says about the talk key.
         case look(isHeld: Bool)
@@ -51,6 +51,7 @@ public struct HoldKey: Sendable {
         case held(since: TimeInterval, isKnown: Bool, isSecond: Bool)
         /// It was pressed only for a moment, which means nothing without a second press.
         case tapped(at: TimeInterval)
+        /// How it was locked decides the mode. From then on Control is a key like any other, and people type.
         case handsFree
     }
 
@@ -77,8 +78,6 @@ public struct HoldKey: Sendable {
     private var state = State.idle
     private var mode = Mode.dictate
     private var control = Taps()
-    /// Whether it was the last press of Control that turned Scribe on.
-    private var controlTurnedItOn = false
 
     public init() {}
 
@@ -109,6 +108,15 @@ public struct HoldKey: Sendable {
             if isSecond { return lock() }
             state = .tapped(at: time)
             return []
+        case (.control(isDown: true), .held(let start, let isKnown, let isSecond)):
+            control.press(at: time)
+            // Two keys that are pressed together are one press, which begins with the later one.
+            if time - start < Self.shortestHold { state = .held(since: time, isKnown: isKnown, isSecond: isSecond) }
+            return turnToScribe()
+        // The second press has begun, and the talk key follows.
+        case (.control(isDown: true), .tapped):
+            state = .tapped(at: time)
+            return turnToScribe()
         case (.control(isDown: false), .held):
             return control.release(at: time) ? lock() : []
         // The pause between two presses of both keys begins when the later one has come up.
@@ -121,24 +129,6 @@ public struct HoldKey: Sendable {
         // The release got lost. macOS is only believed about a press that it has seen, because another app can make one up.
         case (.look(isHeld: false), .held(_, isKnown: true, _)):
             return take(.release, at: time)
-        case (.control(isDown: true), _) where isListening:
-            control.press(at: time)
-            switch state {
-            // Two keys that are pressed together are one press, which begins with the later one.
-            case .held(let start, let isKnown, let isSecond) where time - start < Self.shortestHold:
-                state = .held(since: time, isKnown: isKnown, isSecond: isSecond)
-            // The second press has begun, and the talk key follows.
-            case .tapped: state = .tapped(at: time)
-            default: break
-            }
-            controlTurnedItOn = mode == .dictate
-            mode = .scribe
-            return controlTurnedItOn ? [.change(.scribe)] : []
-        // Control + C and the like belong to typing.
-        case (.other(withControl: true), .handsFree) where controlTurnedItOn:
-            controlTurnedItOn = false
-            mode = .dictate
-            return [.change(.dictate)]
         // At first it is a shortcut. Later it is a slip, which must not throw away what was said.
         case (.other, .held(let start, _, _)):
             return time - start < Self.shortestHold ? stop(.cancel) : []
@@ -151,6 +141,11 @@ public struct HoldKey: Sendable {
         default:
             return []
         }
+    }
+
+    private mutating func turnToScribe() -> [KeySign] {
+        defer { mode = .scribe }
+        return mode == .scribe ? [] : [.change(.scribe)]
     }
 
     private mutating func lock() -> [KeySign] {

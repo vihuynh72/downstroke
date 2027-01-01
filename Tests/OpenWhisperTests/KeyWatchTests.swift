@@ -139,12 +139,12 @@ private final class Keyboard: @unchecked Sendable {
         #expect(keys.signs == plain)
     }
 
-    @Test func controlAndALetterAreTyping() {
+    @Test func withFreeHandsControlAndALetterAreOnlyTyping() {
         for (time, flags) in [(0, fn), (0.1, []), (0.2, fn), (0.3, [])] { keys.turn(kVK_Function, flags, at: time) }
         keys.turn(kVK_Control, control, at: 1)
         keys.send(.keyDown, kVK_ANSI_C, control, at: 1.1)
         keys.turn(kVK_Control, at: 1.2)
-        #expect(keys.signs == [.begin(.dictate), .lock, .change(.scribe), .change(.dictate)])
+        #expect(keys.signs == [.begin(.dictate), .lock])
     }
 
     // MARK: Escape

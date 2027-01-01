@@ -13,8 +13,7 @@ import Testing
     private let press = HoldKey.Event.press(withControl: false)
     private let pressWithControl = HoldKey.Event.press(withControl: true)
     private let control = HoldKey.Event.control(isDown: true)
-    private let letter = HoldKey.Event.other(withControl: false)
-    private let letterWithControl = HoldKey.Event.other(withControl: true)
+    private let letter = HoldKey.Event.other
     private let isHeld = HoldKey.Event.look(isHeld: true)
     private let isUp = HoldKey.Event.look(isHeld: false)
     /// Two taps: from here on it goes on without the key.
@@ -72,7 +71,6 @@ import Testing
     @Test func controlMakesItScribeInEitherOrder() {
         #expect(signs([(0, press), (0.1, control), (1, .release)]) == [.begin(.dictate), .change(.scribe), .finish])
         #expect(signs([(0, pressWithControl), (1, .release)]) == [.begin(.scribe), .finish])
-        #expect(signs(twice + [(3, control), (4, control)]) == [.begin(.dictate), .lock, .change(.scribe)])
     }
 
     @Test func bothKeysTwiceKeepScribeOn() {
@@ -132,11 +130,13 @@ import Testing
     }
 
     @Test func theNextPressEndsItWhicheverKeyComesFirst() {
-        for keys in bothTwice { for end in ["Ff", "FCfc", "FCcf", "CFfc", "CFcf"] { for speed in speeds {
+        let ends = ["Ff", "FCfc", "FCcf", "CFfc", "CFcf"]
+        for keys in bothTwice { for end in ends { for speed in speeds {
             #expect(signs(keys + " " + end + " F", step: speed) == scribe(keys) + [.lock, .finish, .begin(.dictate)],
                     "\(keys) and \(end) at \(speed)")
         } } }
-        for end in ["Ff", "FCfc", "FCcf"] { for speed in speeds {
+        // A dictation stays one, also with Control at its end.
+        for end in ends { for speed in speeds {
             #expect(signs("FfFf " + end + " F", step: speed) == [.begin(.dictate), .lock, .finish, .begin(.dictate)])
         } }
     }
@@ -160,7 +160,7 @@ import Testing
 
     @Test func anotherKeyMakesItAShortcut() {
         #expect(signs([(0, press), (0.2, letter), (0.5, .release)]) == [.begin(.dictate), .cancel])
-        #expect(signs([(0, press), (0.1, control), (0.2, letterWithControl), (0.5, .release)])
+        #expect(signs([(0, press), (0.1, control), (0.2, letter), (0.5, .release)])
             == [.begin(.dictate), .change(.scribe), .cancel])
         #expect(signs([(0, press), (0.1, .release), (0.2, letter), (0.3, press)])
             == [.begin(.dictate), .cancel, .begin(.dictate)])
@@ -168,8 +168,8 @@ import Testing
 
     @Test func aBumpedKeyLaterOnChangesNothing() {
         #expect(signs([(0, press), (0.29, letter)]) == [.begin(.dictate), .cancel])
-        #expect(signs([(0, press), (0.3, letter), (60, letterWithControl), (61, .release)]) == [.begin(.dictate), .finish])
-        #expect(signs([(0, press), (0.1, control), (5, letterWithControl), (6, .release)])
+        #expect(signs([(0, press), (0.3, letter), (60, letter), (61, .release)]) == [.begin(.dictate), .finish])
+        #expect(signs([(0, press), (0.1, control), (5, letter), (6, .release)])
             == [.begin(.dictate), .change(.scribe), .finish])
     }
 
@@ -177,12 +177,9 @@ import Testing
         #expect(signs(twice + [(3, letter), (4, letter), (5, press)]) == [.begin(.dictate), .lock, .finish])
     }
 
-    @Test func aShortcutWithControlIsNotScribe() {
-        #expect(signs(twice + [(3, control), (3.1, letterWithControl), (3.3, letterWithControl), (5, press)])
-            == [.begin(.dictate), .lock, .change(.scribe), .change(.dictate), .finish])
-        // Scribe that was asked for stays on, whatever is typed.
-        #expect(signs(twice + [(3, control), (4, letter), (5, control), (5.1, letterWithControl)])
-            == [.begin(.dictate), .lock, .change(.scribe)])
+    @Test func withFreeHandsControlIsOnlyTyping() {
+        #expect(signs(twice + [(3, control), (3.1, letter), (3.2, .control(isDown: false)), (5, control), (5.1, pressWithControl)])
+            == [.begin(.dictate), .lock, .finish])
     }
 
     @Test func escapeAlwaysCancels() {
@@ -228,7 +225,7 @@ import Testing
     }
 
     @Test func nothingHappensWithoutTheKey() {
-        #expect(signs([(0, control), (1, letter), (2, letterWithControl), (3, .release), (4, isUp), (5, isHeld)]).isEmpty)
+        #expect(signs([(0, control), (1, letter), (2, letter), (3, .release), (4, isUp), (5, isHeld)]).isEmpty)
     }
 
     @Test func knowsWhetherSomebodyIsHeard() {
