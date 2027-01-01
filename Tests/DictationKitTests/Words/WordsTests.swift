@@ -32,8 +32,8 @@ import Testing
         // Another name on the list is not misheard.
         words.learn("Clot", misheard: "Claude Code")
         #expect(try read() == "Claude Code: Clod Coat\nClot\n")
-        let names = words.alikes(onScreen: ["Cognee"]).names
-        #expect(names.first { $0.name == "Claude Code" }?.misheard == ["clodcoat"] && names.contains { $0.name == "Cognee" && $0.isGuess })
+        let names = words.alikes(onScreen: ["Cognee"])
+        #expect(names.names.first { $0.name == "Claude Code" }?.misheard == ["clodcoat"] && names.onScreen.map(\.name) == ["Cognee"])
     }
 
     @Test func aSpellingThatIsNotSureCountsTheSecondTime() throws {

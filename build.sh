@@ -1,16 +1,16 @@
 #!/bin/sh
-# Builds "build/openwhisper.app" and signs it. "./build.sh install" also puts it in
+# Builds "build/Downstroke.app" and signs it. "./build.sh install" also puts it in
 # Applications and opens it. Apple silicon only.
 set -eu
 cd "$(dirname "$0")"
 
-APP="build/openwhisper.app"
-swift build -c release --arch arm64 --product OpenWhisper
-BIN="$(swift build -c release --arch arm64 --show-bin-path)/OpenWhisper"
+APP="build/Downstroke.app"
+swift build -c release --arch arm64 --product Downstroke
+BIN="$(swift build -c release --arch arm64 --show-bin-path)/Downstroke"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/OpenWhisper"
+cp "$BIN" "$APP/Contents/MacOS/Downstroke"
 cp -R Fonts "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -20,11 +20,11 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<key>ATSApplicationFontsPath</key>
 	<string>Fonts</string>
 	<key>CFBundleExecutable</key>
-	<string>OpenWhisper</string>
+	<string>Downstroke</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.vihuynh72.dictation</string>
 	<key>CFBundleName</key>
-	<string>openwhisper</string>
+	<string>Downstroke</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -36,7 +36,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>openwhisper writes down what you say while you hold the key. Speech is turned into text on this Mac.</string>
+	<string>Downstroke writes down what you say while you hold the key. Speech is turned into text on this Mac.</string>
 </dict>
 </plist>
 PLIST
@@ -53,8 +53,8 @@ else
 fi
 
 if [ "${1:-}" = install ]; then
-	pkill -x OpenWhisper || true
-	rm -rf "/Applications/openwhisper.app"
+	pkill -x Downstroke || true
+	rm -rf "/Applications/Downstroke.app"
 	cp -R "$APP" /Applications/
-	open "/Applications/openwhisper.app"
+	open "/Applications/Downstroke.app"
 fi

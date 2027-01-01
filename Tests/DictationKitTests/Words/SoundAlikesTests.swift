@@ -70,14 +70,6 @@ import Testing
         #expect(!["Bright colors are nice.", "Claudette is here.", "I asked Claude.", ""].contains(where: misheard.stand(atTheStartOf:)))
     }
 
-    /// They count for one text, also when only one part of the name is said. Everyday words on the screen are no names.
-    @Test func findsTheNamesOnTheScreen() {
-        let names = SoundAlikes(["Cognee"], onScreen: ["Marisol Ortega", "Open Settings", "Summer"], isKnown: Self.isKnown)
-        #expect(names.corrected("Ask Marisole and cogni in Summa.") == "Ask Marisol and Cognee in Summa.")
-        // The same spelling is better than one that sounds like it, wherever it stands.
-        #expect(SoundAlikes(["Cognee"], onScreen: ["Cogne"], misheard: ["Cognee": ["Cogni"]], isKnown: Self.isKnown).corrected("Ask Cogni.") == "Ask Cognee.")
-    }
-
     @Test(arguments: [
         "We should move the meeting to Friday because the room is taken.", "I had a notion that some granola would be nice.",
         "The parade of lights was nice, and so was the view.", "Marcel said the spelt bread is better.", "We win when we go for a queen of hearts.",

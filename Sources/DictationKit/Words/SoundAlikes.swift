@@ -4,14 +4,14 @@ import Foundation
 /// compared by their sound: "Cogni" is Cognee, and "Peradiv" is Paradev.
 public struct SoundAlikes: Sendable {
     struct Name: Sendable {
-        let name: String, letters: String, sound: [Character], words: Int
+        let name: String, letters: String, sound: [Character], sounds: [Character], codes: [Int], words: Int
         /// The letters of what was written instead of it before.
         let misheard: Set<String>
         /// Nobody has put it into the list, so it counts only if it is not an everyday word.
         let isGuess: Bool
     }
 
-    let names: [Name]
+    let names: [Name], onScreen: [Name]
     /// Whether a word is one that everybody knows, as it is written.
     let isKnown: @Sendable (String) -> Bool
 
@@ -25,24 +25,31 @@ public struct SoundAlikes: Sendable {
             }
             // An abbreviation is said letter by letter, so its sound says nothing: "ask" is not ASGC.
             let isSpelledOut = !name.contains(where: \.isLowercase)
-            return Name(name: name, letters: letters, sound: isSpelledOut ? [] : Self.sound(of: name), words: words.count,
+            let sounds = isSpelledOut ? [] : Self.sounds(of: name)
+            return Name(name: name, letters: letters, sound: Self.sound(of: sounds), sounds: sounds, codes: sounds.map(Self.code), words: words.count,
                         misheard: Set(spellings + (misheard[name] ?? []).map(Self.letters)).subtracting([letters]), isGuess: isGuess)
         }
         // Most people are called by one of their names.
-        var seen = Set(onScreen + names)
-        let parts = (onScreen + names).flatMap { $0.split(separator: " ").map(String.init) }.filter { seen.insert($0).inserted }
-        self.names = onScreen.map { entry($0, isGuess: true) } + names.map { entry($0, isGuess: false) } + parts.map { entry($0, isGuess: true) }
+        var seen = Set(names)
+        let parts = names.flatMap { $0.split(separator: " ").map(String.init) }.filter { seen.insert($0).inserted }
+        self.names = names.map { entry($0, isGuess: false) } + parts.map { entry($0, isGuess: true) }
+        self.onScreen = onScreen.map { entry($0, isGuess: true) }
         self.isKnown = isKnown
     }
 
     public func corrected(_ text: String) -> String {
-        guard !names.isEmpty else { return text }
+        // The person's own names go first, so nothing on a screen can change what becomes of them.
+        let own = names.isEmpty ? text : replaced(text, isRight: isListed, by: name)
+        return onScreen.isEmpty ? own : replaced(own, isRight: { text in isListed(text) || onScreen.contains { $0.name == text } }, by: nameOnScreen)
+    }
+
+    private func replaced(_ text: String, isRight: (String) -> Bool, by name: (Range<Int>, [String]) -> String?) -> String {
         var words = text.split(whereSeparator: \.isWhitespace).map(String.init), i = 0
         while i < words.count {
             // The longest name first, so that "An Nguyen" is found before "An".
             for count in stride(from: min(4, words.count - i), to: 0, by: -1) {
-                if isListed(Self.bare(words[i..<i + count]).text) { i += count - 1; break }
-                guard let name = name(at: i..<i + count, of: words) else { continue }
+                if isRight(Self.bare(words[i..<i + count]).text) { i += count - 1; break }
+                guard let name = name(i..<i + count, words) else { continue }
                 words.replaceSubrange(i..<i + count, with: [name])
                 break
             }
@@ -58,8 +65,7 @@ public struct SoundAlikes: Sendable {
 
     /// The name that these words are meant to be, with whatever stood around them.
     private func name(at place: Range<Int>, of words: [String]) -> String? {
-        // A name does not go on behind a comma, only behind an initial such as "V."
-        guard words[place].dropLast().allSatisfy({ $0.last!.isLetter || $0.last!.isNumber || $0.count == 2 && $0.last == "." }) else { return nil }
+        guard Self.isInOne(words[place]) else { return nil }
         let (start, heard, end) = Self.bare(words[place]), letters = Self.letters(heard), sound = Self.sound(of: heard), parts = Self.parts(of: heard)
         guard letters.count >= 2 else { return nil }
         func fitness(of name: Name) -> Fitness? {
@@ -79,6 +85,9 @@ public struct SoundAlikes: Sendable {
             .min(by: { $0.fitness.rawValue < $1.fitness.rawValue }), isMeant(best.fitness, by: parts, at: place, of: words) else { return nil }
         return start + best.name.name + end
     }
+
+    /// A name does not go on behind a comma, only behind an initial such as "V."
+    static func isInOne(_ words: ArraySlice<String>) -> Bool { words.dropLast().allSatisfy { $0.last!.isLetter || $0.last!.isNumber || $0.count == 2 && $0.last == "." } }
 
     /// The words without what stands around them: brackets, a comma, or the end of "Claude's".
     static func bare(_ words: ArraySlice<String>) -> (start: String, text: String, end: String) {
@@ -127,24 +136,38 @@ public struct SoundAlikes: Sendable {
     }
 
     /// One sign for each sound that people and recognizers can tell apart: all vowels are one, and so are d and t.
-    static func sound(of text: String) -> [Character] {
+    static func sound(of text: String) -> [Character] { sound(of: sounds(of: text)) }
+
+    static func sound(of sounds: [Character]) -> [Character] {
+        let same: [Character: Character] = ["g": "k", "v": "f", "d": "t", "b": "p", "j": "$", "e": "a", "i": "a", "o": "a", "u": "a"]
+        return sounds.reduce(into: []) { sound, letter in
+            let sign = same[letter] ?? letter
+            if sign != sound.last { sound.append(sign) }
+        }
+    }
+
+    /// One sign for each sound, however it is spelled: "Clavio" and "Klaviyo" are the same.
+    static func sounds(of text: String) -> [Character] {
         var letters = letters(text)
-        for (written, spoken) in [("tch", "$"), ("sch", "$"), ("sh", "$"), ("ch", "$"), ("ph", "f"), ("gh", ""), ("ck", "k"), ("qu", "kw"), ("th", "t"),
+        // "Xiomara" and "Xavier" begin like "see", and "Xcode" does not.
+        if letters.first == "x", letters.dropFirst().first.map("aeiouy".contains) == true { letters = "s" + letters.dropFirst() }
+        // "Raghu" and "Meghan" have a g, and "high" has none.
+        letters = letters.replacing(#/gh(?=[aeiouy])/#, with: "g")
+        for (written, spoken) in [("chr", "kr"), ("tch", "$"), ("sch", "$"), ("sh", "$"), ("ch", "$"), ("ph", "f"), ("gh", ""), ("ck", "k"), ("qu", "kw"), ("th", "t"),
                                   ("wh", "w"), ("x", "ks"), ("ce", "se"), ("ci", "si"), ("cy", "sy")] where letters.contains(written) {
             letters = letters.replacing(written, with: spoken)
         }
-        let same: [Character: Character] = ["c": "k", "q": "k", "g": "k", "z": "s", "v": "f", "d": "t", "b": "p", "j": "$",
-                                            "e": "a", "i": "a", "o": "a", "u": "a", "y": "a"]
-        var sound: [Character] = []
+        let same: [Character: Character] = ["c": "k", "q": "k", "z": "s", "y": "i"]
+        var sounds: [Character] = []
         for (i, letter) in letters.enumerated() {
             let next = letters.dropFirst(i + 1).first
             // Nobody hears an h without a vowel behind it, or an e at the end.
             if letter == "h", !(next.map("aeiouy".contains) ?? false) { continue }
-            if letter == "e", next == nil, sound.last != "a", sound.contains("a") { continue }
+            if letter == "e", next == nil, let last = sounds.last, !"aeiou".contains(last), sounds.contains(where: "aeiou".contains) { continue }
             let sign = same[letter] ?? letter
-            if sign != sound.last { sound.append(sign) }
+            if sign != sounds.last { sounds.append(sign) }
         }
-        return sound
+        return sounds
     }
 
     /// How many sounds have to be changed, added or taken away.

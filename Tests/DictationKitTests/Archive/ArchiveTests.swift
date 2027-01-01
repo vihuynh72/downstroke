@@ -133,7 +133,7 @@ struct ArchiveTests {
         /// Whether it finds that many, within a time. That one counts only on the machine that runs CI, which has nothing else to do.
         func finds(_ count: Int, within limit: Duration, _ look: () async -> Int) async -> Bool {
             let start = ContinuousClock.now
-            return await look() == count && (.now - start < limit || ProcessInfo.processInfo.environment["CI"] == nil)
+            return await look() == count && (.now - start < limit || ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == nil)
         }
         for (words, count) in [("word3 word79", 20), ("number0", 1), ("nowhere", 0)] {
             #expect(await finds(count, within: .milliseconds(250)) { await archive.search(words, limit: 20).count })

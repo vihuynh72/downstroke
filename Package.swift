@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "openwhisper",
+    name: "downstroke",
     platforms: [.macOS(.v26)],
     products: [
         // Hearing, words and writing at the cursor, for other apps too. It shows nothing by itself.
@@ -14,9 +14,12 @@ let package = Package(
     ],
     targets: [
         .target(name: "DictationKit", dependencies: [.product(name: "FluidAudio", package: "FluidAudio")]),
-        .executableTarget(name: "OpenWhisper", dependencies: ["DictationKit"]),
+        // A target of its own, so that whoever uses only DictationKit does not build the larger model.
+        .target(name: "BigEars", dependencies: ["DictationKit"]),
+        .executableTarget(name: "Downstroke", dependencies: ["DictationKit"]),
         .testTarget(name: "DictationKitTests", dependencies: ["DictationKit"]),
-        .testTarget(name: "OpenWhisperTests", dependencies: ["OpenWhisper", "DictationKit"]),
+        .testTarget(name: "BigEarsTests", dependencies: ["BigEars", "DictationKit"]),
+        .testTarget(name: "DownstrokeTests", dependencies: ["Downstroke", "DictationKit"]),
     ],
     swiftLanguageModes: [.v5]
 )

@@ -67,13 +67,13 @@ public final class ClaudePlan: DriverSource {
 
     private func start() throws -> ClaudeProcess {
         guard let program = program() else {
-            throw DriverError.missing("Claude Code is not installed. Get it at claude.com/claude-code and sign in.")
+            throw DriverError.missing("Claude Code is missing. Get it at claude.com/claude-code")
         }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             return try ClaudeProcess(program, arguments, in: folder)
         } catch {
-            throw DriverError.failed("Claude Code could not be started. \(error.localizedDescription)")
+            throw DriverError.failed("Claude Code did not start. In Terminal: claude update")
         }
     }
 
