@@ -79,7 +79,7 @@ public struct SoundAlikes: Sendable {
     }
 
     /// The words without what stands around them: brackets, a comma, or the end of "Claude's".
-    private static func bare(_ words: ArraySlice<String>) -> (start: String, text: String, end: String) {
+    static func bare(_ words: ArraySlice<String>) -> (start: String, text: String, end: String) {
         let text = words.joined(separator: " "), start = text.prefix { !$0.isLetter && !$0.isNumber }, rest = text.dropFirst(start.count)
         let end = String(rest.reversed().prefix { !$0.isLetter && !$0.isNumber }.reversed()), bare = rest.dropLast(end.count)
         let mark = ["'s", "’s"].first(where: bare.hasSuffix) ?? ""
