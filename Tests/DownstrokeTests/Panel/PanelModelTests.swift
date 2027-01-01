@@ -5,7 +5,7 @@ import Testing
 
 @MainActor @Suite final class PanelModelTests {
     private let folder = URL.temporaryDirectory.appending(path: "panel-\(UUID().uuidString)")
-    private let pasteboard = NSPasteboard.withUniqueName()
+    private let pasteboard = NSPasteboard(name: .init("panel-\(UUID())"))
     private lazy var archive = Archive(folder: folder)
     private var mac = Settings.Mac.empty
     private lazy var panel = PanelModel(archive: archive, settings: Settings(archive: archive, folder: folder, defaults: Memory(), mac: mac), pasteboard: pasteboard)

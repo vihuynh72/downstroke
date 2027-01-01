@@ -96,8 +96,9 @@ final class Panel: NSObject, NSWindowDelegate {
         if letter == "q" { NSApp.terminate(nil) }
         // An app without a menu has no Edit menu, and without one these do nothing.
         let edits = ["v": #selector(NSText.paste), "c": #selector(NSText.copy(_:)), "x": #selector(NSText.cut), "a": #selector(NSText.selectAll)]
-        if letter == "z", let undo = field?.undoManager, undo.canUndo {
-            undo.undo()
+        let isBack = event.modifierFlags.contains(.shift)
+        if letter.lowercased() == "z", let undo = field?.undoManager, isBack ? undo.canRedo : undo.canUndo {
+            isBack ? undo.redo() : undo.undo()
             // SwiftUI would go on with the text from before.
             field?.didChangeText()
             return true
@@ -125,6 +126,12 @@ final class Panel: NSObject, NSWindowDelegate {
 private final class KeyWindow: NSPanel {
     var press: (NSEvent) -> Bool = { _ in false }
     override var canBecomeKey: Bool { true }
+
+    /// What somebody types stays as it is. macOS makes a long dash of two short ones, and other words of names it does not know.
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        defer { (firstResponder as? NSTextView)?.enabledTextCheckingTypes = 0 }
+        return super.makeFirstResponder(responder)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type != .keyDown || !press(event) { super.sendEvent(event) }

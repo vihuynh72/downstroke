@@ -8,12 +8,14 @@ final class Memory: UserDefaults {
     private var values: [String: Any] = [:]
     override func object(forKey key: String) -> Any? { values[key] }
     override func string(forKey key: String) -> String? { values[key] as? String }
+    override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+    override func set(_ value: Bool, forKey key: String) { values[key] = value }
     override func set(_ value: Any?, forKey key: String) { values[key] = value }
 }
 
 extension Settings.Mac {
     /// A Mac on which nothing is and nothing happens. The real one would change the login items and read the real history.
-    static let empty = Settings.Mac(willow: URL(filePath: "/nowhere"), microphones: { [] }, opensAtLogin: { false }, openAtLogin: { _ in }, show: { _ in },
+    static let empty = Settings.Mac(willow: URL(filePath: "/nowhere"), hasWillow: { false }, closeWillow: {}, clearDive: URL(filePath: "/nowhere"), microphones: { [] }, opensAtLogin: { false }, openAtLogin: { _ in }, show: { _ in },
                                     trash: { _ in throw CocoaError(.featureUnsupported) })
 }
 
@@ -50,6 +52,24 @@ extension Settings.Mac {
         #expect(try line("Mute").end == .isOn(false) && defaults.object(forKey: "mutesOtherSound") as? Bool == false)
         try line("Mute").act()
         #expect(try line("Mute").end == .isOn(true))
+    }
+
+    /// Whoever has chosen this app instead of Willow Voice in the bar can go back here.
+    @Test func onlySomebodyWhoHasWillowVoiceIsAskedWhetherItCloses() throws {
+        var closed = 0
+        defaults.set(true, forKey: "closesWillow")
+        mac.hasWillow = { true }
+        mac.closeWillow = { closed += 1 }
+        settings.go(to: .all)
+        #expect(try line("Close Willow Voice").end == .isOn(true))
+        try line("Close Willow Voice").act()
+        #expect(try line("Close Willow Voice").end == .isOn(false) && !defaults.bool(forKey: "closesWillow") && closed == 0)
+        // It may be open while somebody switches it on.
+        try line("Close Willow Voice").act()
+        #expect(try line("Close Willow Voice").end == .isOn(true) && defaults.bool(forKey: "closesWillow") && closed == 1)
+        let other = Settings(archive: archive, folder: ours, defaults: defaults, mac: .empty)
+        other.go(to: .all)
+        #expect(!other.lines.contains { $0.name.contains("Willow") })
     }
 
     @Test func itOpensAtLoginOnlyWhenMacOSSaysSo() throws {
@@ -114,7 +134,7 @@ extension Settings.Mac {
         try await archive.keep(said("one"), sound: [Float](repeating: 0.1, count: 16_000))
         try await archive.keep(said("two"), sound: [])
         try Data().write(to: ours.appending(path: "words.txt"))
-        settings.go(to: .all)
+        settings.go(to: .history)
         try await count(is: "2 texts")
         try line("Move everything").act()
         await settings.work?.value
@@ -127,12 +147,12 @@ extension Settings.Mac {
     }
 
     @Test func whatTheTrashDoesNotTakeIsStillThere() async throws {
-        settings.go(to: .all)
+        settings.go(to: .history)
         // With nothing there, nothing goes anywhere.
         try line("Move everything").act()
         #expect(settings.work == nil)
         try await archive.keep(said("one"), sound: [])
-        settings.go(to: .all)
+        settings.go(to: .history)
         try await count(is: "1 text")
         try line("Move everything").act()
         await settings.work?.value

@@ -17,6 +17,7 @@ struct PanelView: View {
                 switch panel.settings.page {
                 case nil: list
                 case .names: NamesView(names: panel.settings.names)
+                case .page: PageView(pages: panel.settings.pages)
                 default: SettingsView(settings: panel.settings)
                 }
             }
@@ -24,7 +25,7 @@ struct PanelView: View {
             Ink.raised.frame(height: 1)
             foot
         }
-        .font(Ink.text).foregroundStyle(Ink.ink)
+        .font(Ink.text).foregroundStyle(Ink.ink).autocorrectionDisabled()
         .frame(width: Self.size.width, height: Self.size.height)
         .background(Ink.ground, in: shape)
         .overlay(shape.strokeBorder(Ink.hairline))
