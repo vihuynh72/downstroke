@@ -193,8 +193,9 @@ public actor Listener {
         return text
     }
 
-    /// Closes the microphone once the last word is over, and returns what was said since `begin`.
-    public func finish() async -> Heard {
+    /// Closes the microphone once the last word is over, and returns what was said since `begin`. `onClose` comes in between, before
+    /// the speech is turned into text.
+    public func finish(onClose: @Sendable () async -> Void = {}) async -> Heard {
         guard let recording else { return Heard() }
         self.recording = nil
         guard let listening = recording.listening else {
@@ -210,6 +211,7 @@ public actor Listener {
         await listening.value
         limit.cancel()
         close(recording)
+        await onClose()
         var heard = Heard(sound: recording.sound, problem: recording.problem)
         do {
             if let text = try? await text(of: recording) {
