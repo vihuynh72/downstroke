@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.action = #selector(togglePanel)
         statusItem = item
         dictating.onText = { [panel] in panel.model.look() }
+        panel.model.onCorrection = { [learner = dictating.learner] written, now in Task { await learner.learn(from: written, to: now) } }
     }
 
     @objc private func togglePanel() { panel.toggle(under: statusItem?.button) }
