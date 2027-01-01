@@ -3,6 +3,8 @@ struct LastText {
     let text: String, spot: Spot
     /// All that stood in the field on both sides of it. Nil where the field does not say.
     let around: (before: String, after: String)?
+    /// Whether a program in a terminal shows only a few words instead of it.
+    var isHidden = false
     let time = ContinuousClock.now
 
     /// Where it stands in what the field holds now, in UTF-16 units. Also when somebody has corrected something in it, but only without any doubt.
