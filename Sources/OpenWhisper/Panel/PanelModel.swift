@@ -6,7 +6,7 @@ import Observation
 /// What the panel under the sign in the menu bar shows, and what its keys do.
 @MainActor @Observable
 final class PanelModel {
-    enum Key { case up, down, pageUp, pageDown, take, open, leave, correct, delete, undo }
+    enum Key { case up, down, pageUp, pageDown, take, open, leave, play, correct, delete, undo }
 
     /// What is looked for. Without it, all of them are there.
     var words = "" {
@@ -23,6 +23,8 @@ final class PanelModel {
     private(set) var chosen: UUID?
     /// The row that shows all of its text.
     private(set) var opened: UUID?
+    /// What was said, when it is opened and its sound is there.
+    private(set) var sound: Sound?
     /// The opened text while it is being corrected.
     var correction: String?
     /// The row that can still come back.
@@ -53,6 +55,8 @@ final class PanelModel {
     /// Whether the person goes through the rows. While they type words, Space is a space.
     private var isAmongRows = true
     @ObservationIgnored private var looking: Task<Void, Never>?
+    /// Until the sound of the opened one is there.
+    @ObservationIgnored private(set) var opening: Task<Void, Never>?
     /// Until a deleted row is gone for good.
     @ObservationIgnored private var waiting: Task<Void, Error>?
     /// What is on its way to the disk.
@@ -157,6 +161,7 @@ final class PanelModel {
         case .take: row.map(copy)
         case .open: row.map(open)
         case .leave: onLeave()
+        case .play: row.map(play)
         case .correct: row.map(correct)
         case .delete: row.map(delete)
         case .undo: undo()
@@ -179,15 +184,31 @@ final class PanelModel {
     }
 
     /// Opens it, or closes it again.
-    func open(_ row: Dictation) {
+    func open(_ row: Dictation) { open(row, plays: false) }
+
+    private func open(_ row: Dictation, plays: Bool) {
         let wasOpen = opened == row.id
         close()
         (chosen, opened, steps) = (row.id, wasOpen ? nil : row.id, steps + 1)
+        guard !wasOpen else { return }
+        opening = Task {
+            let url = await archive.sound(of: row.id)
+            guard opened == row.id else { return }
+            sound = url.flatMap(Sound.init)
+            if plays { play(row) }
+        }
     }
 
     private func close() {
         save()
-        opened = nil
+        sound?.stop()
+        (opened, sound) = (nil, nil)
+    }
+
+    /// Or pauses it.
+    func play(_ row: Dictation) {
+        guard opened == row.id else { return open(row, plays: true) }
+        if let sound { sound.toggle() } else { complain("There is no sound of this one") }
     }
 
     func correct(_ row: Dictation) {
@@ -208,7 +229,10 @@ final class PanelModel {
     /// For some seconds its row only says that it is deleted, and it can come back.
     func delete(_ row: Dictation) {
         remove()
-        if opened == row.id { (opened, correction) = (nil, nil) }
+        if opened == row.id {
+            correction = nil
+            close()
+        }
         announce("Deleted")
         // On to its neighbour, so that the same key deletes the next one.
         chosen = row.id
@@ -240,13 +264,15 @@ final class PanelModel {
     private func write(_ trouble: String, _ act: @escaping @Sendable (Archive) async throws -> Void) {
         writing = Task.detached { [writing, archive] in
             await writing?.value
-            do { try await act(archive) } catch { await self.fail("\(trouble): \((error as NSError).localizedFailureReason ?? error.localizedDescription)") }
+            do { try await act(archive) } catch {
+                await self.complain("\(trouble): \((error as NSError).localizedFailureReason ?? error.localizedDescription)")
+                await self.look()
+            }
         }
     }
 
-    private func fail(_ trouble: String) {
+    private func complain(_ trouble: String) {
         self.trouble = trouble
         announce(trouble)
-        look()
     }
 }
