@@ -323,15 +323,13 @@ private actor Reader: Hearing {
         #expect(await archive.recent(1).map { "\($0.heard) > \($0.text) \($0.isScribe)" } == ["tell Sam I'm late > running late, sorry true"])
     }
 
-    @Test func aNewVersionTakesThePlaceOfWhatIsSelectedOrWasWrittenLast() async {
-        let session = session(["shorter", "shorter"])
+    /// The desk knows whether that is what was selected or the last text.
+    @Test func aNewVersionTakesThePlaceOfTheOldOne() async {
+        let session = session(["shorter"])
         scribe = { _ in ScribeAnswer(kind: .replace, text: "brief") }
         place.field = .text(before: "", selection: "a long text", after: "")
         await ask(session)
-        #expect(written == ["brief"] && rewritten.isEmpty)
-        place.field = .text(before: "brief", selection: "", after: "")
-        await ask(session)
-        #expect(written == ["brief"] && rewritten == ["brief"])
+        #expect(written.isEmpty && rewritten == ["brief"])
     }
 
     @Test func somethingNewLeavesTheSelectionAlone() async {

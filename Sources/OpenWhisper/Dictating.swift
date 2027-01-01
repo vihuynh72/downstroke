@@ -32,7 +32,7 @@ final class Dictating {
             write: { text, place, isBehindSelection in try await desk.insert(text, at: place, behindSelection: isBehindSelection, sincePress: sincePress()) },
             written: { [learner] in learner.watch($0) { await desk.textNow() } },
             takesEscape: { watch?.takesEscape = $0 },
-            rewrite: { text, place in try await desk.replaceLast(with: text, sincePress: sincePress(), at: place) },
+            rewrite: { text, place in try await desk.replace(with: text, sincePress: sincePress(), at: place) },
             warmUp: { mode in if mode == .scribe { scribe.warmUp() } else { Task { await tidy.getReady() } } },
             scribe: { said, place in
                 let last = await desk.lastText(sincePress: sincePress())
