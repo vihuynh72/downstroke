@@ -23,7 +23,7 @@ final class Panel: NSObject, NSWindowDelegate {
             (window.backgroundColor, window.isOpaque, window.hasShadow, window.level) = (.clear, false, true, .popUpMenu)
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         }
-        (window.title, window.delegate) = ("openwhisper", self)
+        (window.title, window.delegate) = ("Downstroke", self)
         window.press = { [weak self] in self?.press($0) ?? false }
         model.onLeave = { [weak self] in self?.close() }
         model.onCopy = { [weak self] in

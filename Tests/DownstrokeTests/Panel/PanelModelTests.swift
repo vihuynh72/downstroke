@@ -1,7 +1,7 @@
 import AppKit
 import DictationKit
 import Testing
-@testable import OpenWhisper
+@testable import Downstroke
 
 @MainActor @Suite final class PanelModelTests {
     private let folder = URL.temporaryDirectory.appending(path: "panel-\(UUID().uuidString)")

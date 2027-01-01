@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 @testable import DictationKit
-@testable import OpenWhisper
+@testable import Downstroke
 
 /// Keeps what is set in memory, so that no test leaves a file in the person's preferences.
 final class Memory: UserDefaults {

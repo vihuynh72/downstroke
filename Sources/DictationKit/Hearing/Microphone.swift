@@ -15,7 +15,7 @@ public protocol SoundSource: Sendable {
 public final class Microphone: SoundSource, @unchecked Sendable {
     // Opening a device blocks for a while, so it happens here and not on the main thread.
     // Everything that changes is touched only on this queue.
-    private let queue = DispatchQueue(label: "openwhisper.microphone", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "downstroke.microphone", qos: .userInteractive)
     private let onAudio: @Sendable ([Float], Double) -> Void
     private let onFailure: @Sendable (String) -> Void
     private var wanted = false
