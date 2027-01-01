@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import DictationKit
 import Testing
-@testable import OpenWhisper
+@testable import Downstroke
 
 /// A keyboard that is only there for the test. Nothing of it reaches the system.
 private final class Keyboard: @unchecked Sendable {

@@ -1,4 +1,4 @@
-# openwhisper
+# Downstroke
 
 Dictation for the Mac: hold a key, talk, and the text is where your cursor is. Speech is turned into text on your Mac, so it is free and what you dictate never leaves it.
 
@@ -35,7 +35,7 @@ This builds the app, signs it with your Apple Development identity if you have o
 ## The parts
 
 - `DictationKit` is a library: hearing, words, and writing at the cursor. It shows nothing by itself, so other apps can use it.
-- `OpenWhisper` is the app.
+- `Downstroke` is the app.
 
 ## Licence
 

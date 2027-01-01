@@ -16,7 +16,7 @@ extension ScribeJob {
 
     /// The page about the person, which they can read and change. Clear Dive keeps one too.
     private static var knownFacts: String {
-        ["openwhisper", "Clear Dive"].lazy
+        ["Downstroke", "Clear Dive"].lazy
             .compactMap { try? String(contentsOf: .applicationSupportDirectory.appending(path: "\($0)/about me.txt"), encoding: .utf8) }.first ?? ""
     }
 }

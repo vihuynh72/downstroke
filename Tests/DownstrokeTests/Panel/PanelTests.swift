@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 import DictationKit
 import SwiftUI
 import Testing
-@testable import OpenWhisper
+@testable import Downstroke
 
 /// The window and what it draws. Nothing here comes onto the screen.
 @MainActor @Suite struct PanelTests {

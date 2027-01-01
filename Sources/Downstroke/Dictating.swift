@@ -68,7 +68,7 @@ final class Dictating {
         var isSettingUp = CommandLine.arguments.contains(App.setsUp), seconds = 0
         // With single apps chosen, macOS keeps the keys from us.
         while Reach.now != .everything || !watch.start() {
-            ask(isSettingUp ? Self.whatToPress : "Click to let openwhisper write for you", sign: "hand.raised") {
+            ask(isSettingUp ? Self.whatToPress : "Click to let Downstroke write for you", sign: "hand.raised") {
                 isSettingUp = true
                 // This puts the app into the list. A program can ask only once, and this one needs that later, so a copy does it.
                 _ = try? Process.run(Bundle.main.executableURL!, arguments: [App.asks])
@@ -80,7 +80,7 @@ final class Dictating {
             if isSettingUp, seconds % 3 == 0, await Self.isANewCopyAllowed(), Reach.now != .everything || !watch.start(), await reopen() { return }
         }
         if isSettingUp {
-            bar.show(.notice("openwhisper can write for you now", sign: "checkmark"))
+            bar.show(.notice("Downstroke can write for you now", sign: "checkmark"))
             try? await Task.sleep(for: .seconds(1.5))
         }
         bar.show(.hidden)
@@ -92,7 +92,7 @@ final class Dictating {
         session.mention("Hold fn and talk, or press it twice", sign: "mic")
         // Its sign can be hidden, because the menu bar is full.
         try? await Task.sleep(for: session.patience + .seconds(1))
-        session.mention("Open openwhisper again to see your texts and settings", sign: "list.bullet")
+        session.mention("Open Downstroke again to see your texts and settings", sign: "list.bullet")
     }
 
     private static func isANewCopyAllowed() async -> Bool {
@@ -115,8 +115,8 @@ final class Dictating {
 
     /// In the list that is open then. Since macOS 27.3 an app gets there by hand, and macOS offers single apps first.
     private static var whatToPress: String {
-        guard #available(macOS 27.3, *) else { return "Switch openwhisper on in this list" }
-        return Reach.now == .chosenApps ? "Press ⓘ beside openwhisper, then “Control Your Entire Mac”" : "Press +, choose openwhisper, then “Override System Protections”"
+        guard #available(macOS 27.3, *) else { return "Switch Downstroke on in this list" }
+        return Reach.now == .chosenApps ? "Press ⓘ beside Downstroke, then “Control Your Entire Mac”" : "Press +, choose Downstroke, then “Override System Protections”"
     }
 
     private static let willow = "com.seewillow.WillowMac"
@@ -130,7 +130,7 @@ final class Dictating {
         while willow() != nil, seconds < 30 {
             switch bar.model.state {
             case .hidden:
-                ask("Willow Voice uses fn too. Click to use openwhisper instead", sign: "arrow.left.arrow.right") {
+                ask("Willow Voice uses fn too. Click to use Downstroke instead", sign: "arrow.left.arrow.right") {
                     UserDefaults.standard.set(true, forKey: "closesWillow")
                     willow()?.terminate()
                     // After a restart neither of them would be there.

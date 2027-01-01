@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             <path d="M2 9H4V14H2ZM6 6H8V14H6ZM10 10H12V14H10ZM14.5 3H16V16H14.5Z"/></svg>
             """#.utf8))
         icon?.isTemplate = true
-        icon?.accessibilityDescription = "openwhisper"
+        icon?.accessibilityDescription = "Downstroke"
         return icon
     }()
 }

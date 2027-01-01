@@ -2,7 +2,7 @@ import DictationKit
 import Foundation
 import Synchronization
 import Testing
-@testable import OpenWhisper
+@testable import Downstroke
 
 /// Says the same to everybody, and then falls silent if it was told to.
 final class PretendClaude: DriverSource, Driver {

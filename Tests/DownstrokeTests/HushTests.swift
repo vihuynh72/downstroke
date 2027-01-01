@@ -1,7 +1,7 @@
 import CoreAudio
 import Foundation
 import Testing
-@testable import OpenWhisper
+@testable import Downstroke
 
 @MainActor @Suite final class HushTests {
     /// Two devices: 1 can be muted, 2 cannot.
