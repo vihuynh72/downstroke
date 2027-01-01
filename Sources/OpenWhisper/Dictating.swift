@@ -62,20 +62,30 @@ final class Dictating {
     private func getReady() async {
         // After an update macOS prepares the model for the chip, and that can take half a minute.
         async let model: Void = loadModel()
+        var isSettingUp = false
         while Reach.now == .nothing || !watch.start() {
-            ask("Click to let openwhisper write for you", sign: "hand.raised") {
+            ask(isSettingUp ? Self.whatToPress : "Click to let openwhisper write for you", sign: "hand.raised") {
+                isSettingUp = true
                 // This puts the app into the list, where it then only has to be switched on.
                 CGRequestPostEventAccess()
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
             }
             try? await Task.sleep(for: .seconds(1))
         }
+        if isSettingUp {
+            bar.show(.notice("openwhisper can write for you now", sign: "checkmark"))
+            try? await Task.sleep(for: .seconds(1.5))
+        }
         bar.show(.hidden)
         // Asked now, the question does not come in the middle of the first sentence.
         _ = await AVCaptureDevice.requestAccess(for: .audio)
         await model
         await closeWillow()
+        if isSettingUp { session.mention("Hold fn and talk, or press it twice", sign: "mic") }
     }
+
+    /// In the list that is open then. Since macOS 27.3 an app gets there by hand.
+    private static let whatToPress = if #available(macOS 27.3, *) { "Press +, choose openwhisper, then “Override System Protections”" } else { "Switch openwhisper on in this list" }
 
     /// Both would write the same text. Whoever has closed it once from here wants to have it closed.
     private func closeWillow() async {
