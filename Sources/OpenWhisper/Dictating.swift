@@ -66,17 +66,19 @@ final class Dictating {
     private func getReady() async {
         // After an update macOS prepares the model for the chip, and that can take half a minute.
         async let model: Void = loadModel()
-        var isSettingUp = false
+        var isSettingUp = CommandLine.arguments.contains(App.setsUp), seconds = 0
         // With single apps chosen, macOS keeps the keys from us.
         while Reach.now != .everything || !watch.start() {
             ask(isSettingUp ? Self.whatToPress : "Click to let openwhisper write for you", sign: "hand.raised") {
                 isSettingUp = true
-                // This puts the app into the list. Whoever has asked gets the answer of that moment for as long as they run, so a
-                // copy asks, and this one sees at once when it is allowed.
+                // This puts the app into the list. A program can ask only once, and this one needs that later, so a copy does it.
                 _ = try? Process.run(Bundle.main.executableURL!, arguments: [App.asks])
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
             }
             try? await Task.sleep(for: .seconds(1))
+            seconds += 1
+            // Should macOS still give the old answer to this copy of the app, a new one takes over.
+            if isSettingUp, seconds % 3 == 0, await Self.isANewCopyAllowed(), Reach.now != .everything || !watch.start(), await reopen() { return }
         }
         if isSettingUp {
             bar.show(.notice("openwhisper can write for you now", sign: "checkmark"))
@@ -92,6 +94,24 @@ final class Dictating {
         // Its sign can be hidden, because the menu bar is full.
         try? await Task.sleep(for: session.patience + .seconds(1))
         session.mention("Open openwhisper again to see your texts and settings", sign: "list.bullet")
+    }
+
+    private static func isANewCopyAllowed() async -> Bool {
+        await Task.detached {
+            let copy = Process(), pipe = Pipe()
+            (copy.executableURL, copy.arguments, copy.standardOutput) = (Bundle.main.executableURL, [App.looks], pipe)
+            guard (try? copy.run()) != nil else { return false }
+            return String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self) == "\(Reach.everything)"
+        }.value
+    }
+
+    /// Hands over to a new copy of the app, which leaves the keyboard with System Settings.
+    private func reopen() async -> Bool {
+        let options = NSWorkspace.OpenConfiguration()
+        (options.createsNewApplicationInstance, options.activates, options.arguments) = (true, false, [App.setsUp])
+        guard (try? await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: options)) != nil else { return false }
+        NSApp.terminate(nil)
+        return true
     }
 
     /// In the list that is open then. Since macOS 27.3 an app gets there by hand, and macOS offers single apps first.
