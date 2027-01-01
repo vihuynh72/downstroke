@@ -25,8 +25,9 @@ final class Session {
         var takesEscape: (Bool) -> Void = { _ in }
         /// Puts a new version where the last text stands.
         var rewrite: (String, Place) async throws -> Void = { _, _ in }
-        /// Gets Scribe ready, and lets it make a text of what was asked for.
-        var warmUp: () -> Void = {}
+        /// Gets ready what will make a text of it, while the person talks.
+        var warmUp: (Mode) -> Void = { _ in }
+        /// Lets Scribe make a text of what was asked for.
         var scribe: (String, Place) async throws -> ScribeAnswer = { said, _ in ScribeAnswer(kind: .write, text: said) }
     }
 
@@ -50,6 +51,10 @@ final class Session {
 
     /// What is shorter than this, in seconds, was a slip and is not worth keeping.
     var shortest = 2.0
+    /// After that many seconds nobody wants to believe that it is lost.
+    var long = 10.0
+    /// A press that ends sooner can be a shortcut, such as Fn with an arrow. Nobody loses their music or an answer because of that.
+    var shortcut = Duration.milliseconds(300)
     /// How long the person gets to read a line.
     var patience = Duration.seconds(4)
 
@@ -71,7 +76,7 @@ final class Session {
         case .begin(let mode): begin(mode)
         case .change(let mode):
             talk?.mode = mode
-            if mode == .scribe { parts.warmUp() }
+            parts.warmUp(mode)
         case .lock: talk?.isHandsFree = true
         case .finish: finish()
         case .cancel: cancel()
@@ -88,12 +93,9 @@ final class Session {
     }
 
     private func begin(_ mode: Mode) {
-        // Nobody reads on while they talk.
-        beSilent()
-        if mode == .scribe { parts.warmUp() }
-        parts.hush.begin()
+        parts.warmUp(mode)
         let listener = parts.listener
-        talk = Talk(mode: mode, opening: Task {
+        let talk = Talk(mode: mode, opening: Task {
             do {
                 try await listener.begin { line in Task { @MainActor [weak self] in self?.stop(.finish, line) } }
                 return true
@@ -102,12 +104,19 @@ final class Session {
                 return false
             }
         })
+        self.talk = talk
+        Task {
+            try? await Task.sleep(for: shortcut)
+            guard self.talk?.id == talk.id else { return }
+            beSilent()
+            parts.hush.begin()
+        }
     }
 
     /// The microphone did not open, or went away. What was heard until then is written all the same.
     private func stop(_ sign: KeySign, _ line: String) {
-        guard talk != nil else { return }
-        end(sign)
+        // Somebody can have let go already, and waits for a text. A shortcut waits for nothing.
+        if talk != nil { end(sign) } else if wanted.isEmpty { return }
         tell(line, sign: "mic.slash")
     }
 
@@ -135,8 +144,13 @@ final class Session {
             return beSilent()
         }
         self.talk = nil
+        let seconds = Date.now.timeIntervalSince(talk.start)
         Task {
-            if Date.now.timeIntervalSince(talk.start) > shortest { return await write(hear(talk), of: talk, at: parts.place()) }
+            if seconds > shortest {
+                await write(hear(talk), of: talk, at: parts.place())
+                if seconds > long { mention("Not written. You find it in your texts", sign: "tray") }
+                return
+            }
             _ = await talk.opening.value
             guard self.talk == nil else { return }
             await parts.listener.drop()
@@ -150,7 +164,7 @@ final class Session {
         Task {
             guard let last = await parts.archive.recent(1).first?.text, !last.isEmpty else { return }
             let place = await parts.place()
-            do { try await parts.write(parts.fitted(last, place), place, false) } catch { tell(error.localizedDescription, sign: "doc.on.clipboard") }
+            do { try await parts.write(parts.fitted(last, place), place, false) } catch { tell(error) }
         }
     }
 
@@ -179,7 +193,7 @@ final class Session {
         do {
             talk.mode == .scribe ? try await scribe(heard.text, of: talk, at: place) : try await dictate(heard.text, of: talk, at: place)
         } catch is CancellationError {
-        } catch { tell(error.localizedDescription, sign: "doc.on.clipboard") }
+        } catch { tell(error) }
     }
 
     private func dictate(_ said: String, of talk: Talk, at place: Place) async throws {
@@ -212,6 +226,9 @@ final class Session {
 
     /// Something good to know, while the bar has nothing else to say.
     func mention(_ line: String, sign: String) { if talk == nil, wanted.isEmpty, said == nil { tell(line, sign: sign) } }
+
+    /// A text that could not be written is on the clipboard.
+    private func tell(_ error: Error) { tell(error.localizedDescription, sign: error is DeskError ? "doc.on.clipboard" : "exclamationmark") }
 
     private func tell(_ line: String, sign: String) { tell(.notice(line, sign: sign), for: patience) }
 

@@ -115,15 +115,10 @@ struct ArchiveTests {
         try Data(lines.joined()).write(to: month)
         let archive = Archive(folder: folder)
         #expect(await archive.recent(1).count == 1)
-        /// Whether it finds that many, within a time. Other programs only ever make it slower, so the quickest of five runs counts.
+        /// Whether it finds that many, within a time. That one counts only on the machine that runs CI, which has nothing else to do.
         func finds(_ count: Int, within limit: Duration, _ look: () async -> Int) async -> Bool {
-            var quickest = Duration.seconds(60)
-            for _ in 0..<5 {
-                let start = ContinuousClock.now
-                guard await look() == count else { return false }
-                quickest = min(quickest, .now - start)
-            }
-            return quickest < limit
+            let start = ContinuousClock.now
+            return await look() == count && (.now - start < limit || ProcessInfo.processInfo.environment["CI"] == nil)
         }
         for (words, count) in [("word3 word79", 20), ("number0", 1), ("nowhere", 0)] {
             #expect(await finds(count, within: .milliseconds(250)) { await archive.search(words, limit: 20).count })

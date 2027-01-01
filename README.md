@@ -1,8 +1,24 @@
 # openwhisper
 
-Dictation for the Mac: hold a key, talk, and the text is where your cursor is. Speech is turned into text on your Mac, so it is free and nothing you say leaves it.
+Dictation for the Mac: hold a key, talk, and the text is where your cursor is. Speech is turned into text on your Mac, so it is free and what you dictate never leaves it.
 
-It is being built right now. This version has its sign in the menu bar and does not listen yet.
+It is being built right now, and it works already.
+
+## Use it
+
+| Keys | What they do |
+| --- | --- |
+| Hold fn | Talk. The text is written when you let go. |
+| Hold fn and Control | Scribe: say what you want to have written, changed or answered. |
+| Either of them twice | It goes on listening until you press fn again. |
+| Escape | Throws away what you are saying. A longer one stays in your texts. |
+| Left Control and left Command | Writes the last text once more. |
+
+- **It keeps your names.** They stand in `words.txt`, and a name that you put right by hand is learned.
+- **It cleans up what you say**, and more of it in a mail than in a terminal: an "um", a word said twice, "at three, no, at four".
+- **Your texts** are in the menu bar, with search and with the sound. They stay on your Mac until you delete them.
+
+**Scribe is the exception to what stays on your Mac.** What you say to it goes to Claude, with the text of the window in front and a page about you if you have written one. It runs on [Claude Code](https://claude.com/claude-code) and your own plan. Without it the small model in macOS writes.
 
 ## Build it
 
@@ -12,7 +28,7 @@ You need an Apple silicon Mac with macOS 26 or later, and Xcode 27.
 ./build.sh install
 ```
 
-This builds the app, signs it with your Apple Development identity if you have one, puts it in Applications and opens it. You quit it from its menu.
+This builds the app, signs it with your Apple Development identity if you have one, puts it in Applications and opens it. At the first start the bar at the bottom of the screen says what macOS has to allow.
 
 `./check.sh` runs every test.
 
