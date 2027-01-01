@@ -21,6 +21,10 @@ public struct Place: Sendable {
     /// Also a terminal inside another app. It never says what stands before the cursor.
     public var isTerminal: Bool
     public var field: Field
+    /// Whether the field is for one line, such as a search.
+    public var isOneLine = false
+    /// The page on the web that the field is on. It is there to tell the kind of place, and stays out of the history and every log.
+    public var page: URL?
     /// The window and the field itself. Nil where the app does not say.
     var home: Element?, element: Element?
     /// The cursor or what is selected, as the field counts its letters.

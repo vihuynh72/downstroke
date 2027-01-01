@@ -39,6 +39,13 @@ import Testing
         #expect(FieldReader.visible("\u{FEFF}") == "" && FieldReader.visible("a\u{200B}é 👩‍👧") == "aé 👩‍👧")
     }
 
+    /// Safari gives an address, and the window of Chrome a text. Documents and other apps have some too.
+    @Test func onlyAPageOnTheWebIsAPage() {
+        #expect(FieldReader.web(NSURL(string: "https://example.com/a")) == URL(string: "https://example.com/a") && FieldReader.web("HTTP://localhost:80/" as NSString) != nil)
+        for address in ["file:///Users/sam/plan.txt", "vscode-file://vscode-app/index.html", "about:blank", ""] { #expect(FieldReader.web(address as NSString) == nil) }
+        #expect(FieldReader.web(nil) == nil && FieldReader.web(7 as NSNumber) == nil)
+    }
+
     /// Titles change all the time, above all those of terminals.
     @Test func aWindowIsKnownAgainWithoutItsTitle() {
         func place(_ bundle: String, _ title: String, _ window: pid_t?) -> Place {

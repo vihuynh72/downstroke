@@ -27,7 +27,9 @@ final class Dictating {
             },
             fitted: { text, place in
                 guard case .text(let before, _, let after) = place.field else { return text }
-                return Fit.fitted(text, before: before, after: after) { !names.stand(atTheStartOf: text) && Fit.isKnown($0) }
+                // How a message ends is a habit of the person, and `tidied` has seen to that.
+                let isOneLine = place.isOneLine && PlaceKind(place) != .chat
+                return Fit.fitted(text, before: before, after: after, isOneLine: isOneLine) { !names.stand(atTheStartOf: text) && Fit.isKnown($0) }
             },
             write: { text, place, isBehindSelection in try await desk.insert(text, at: place, behindSelection: isBehindSelection, sincePress: sincePress()) },
             written: { [learner] in learner.watch($0) { await desk.textNow() } },

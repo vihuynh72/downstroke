@@ -4,20 +4,20 @@ import NaturalLanguage
 /// Makes a text look as if it had been typed where the cursor is.
 public enum Fit {
     /// `before` and `after` stand around the cursor, and are nil where the app does not say. Only what they call for is changed: a
-    /// space, a small letter in the middle of a sentence, and no full stop when the line goes on.
+    /// space, a small letter in the middle of a sentence, and no full stop when the line goes on. In a field of one line, such as a
+    /// search or a title, one sentence has none either.
     /// `isKnown` says whether a word is an everyday one as it is written. Whoever has a list of names says no to them, because
     /// "notion" and "slack" are words as well.
-    public static func fitted(_ text: String, before: String?, after: String?, isKnown: (String) -> Bool = Fit.isKnown) -> String {
+    public static func fitted(_ text: String, before: String?, after: String?, isOneLine: Bool = false, isKnown: (String) -> Bool = Fit.isKnown) -> String {
         guard let first = text.first, !first.isWhitespace else { return text }
         let line = (before ?? "").split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).last!, goesOn = isInASentence(line)
         var text = goesOn ? startingSmall(text, behind: line, isKnown) : text
         if let last = line.last, !last.isWhitespace, !opens(line), !closing.contains(first) { text = " " + text }
-        let rest = (after ?? "").prefix { !$0.isNewline }
-        if let next = rest.first(where: { !$0.isWhitespace }) {
-            // It stays between two sentences.
-            if text.hasSuffix("."), !text.hasSuffix(".."), goesOn || !next.isUppercase { text.removeLast() }
-            if next == rest.first, !closing.contains(next), !"\"'-–—/".contains(next) { text += " " }
-        }
+        let rest = (after ?? "").prefix { !$0.isNewline }, next = rest.first { !$0.isWhitespace }
+        // It stays between two sentences.
+        let isInTheWay = next.map { goesOn || !$0.isUppercase } ?? (isOneLine && !(line + text).contains(#/[.!?…]["'”’)]*\s/#))
+        if isInTheWay, text.hasSuffix("."), !text.hasSuffix("..") { text.removeLast() }
+        if let next, next == rest.first, !closing.contains(next), !"\"'-–—/".contains(next) { text += " " }
         return text
     }
 

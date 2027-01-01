@@ -21,6 +21,17 @@ import Testing
         #expect(PlaceKind(Place(bundle: "com.example.editor", isTerminal: true)) == .shell)
     }
 
+    /// Many apps are made of a page. Their own kind counts when the page says nothing.
+    @Test func aPlaceKnowsItsPage() {
+        var place = Place(bundle: "com.tinyspeck.slackmacgap")
+        place.page = URL(string: "https://example.com/help")
+        #expect(PlaceKind(place) == .chat)
+        place.page = URL(string: "https://mail.google.com/mail/u/0/")
+        #expect(PlaceKind(place) == .mail)
+        (place.bundle, place.page, place.isTerminal) = ("com.google.Chrome", URL(string: "https://example.com/console"), true)
+        #expect(PlaceKind(place) == .shell)
+    }
+
     @Test(arguments: [
         ("https://mail.google.com/mail/u/0/#inbox", PlaceKind.mail), ("https://claude.ai/new", .prompt), ("https://www.chatgpt.com/", .prompt), ("https://github.com/copilot?ref=nav", .prompt),
         ("https://github.com/copilotkit/app/issues/1", .text), ("https://github.com/acme/app/issues/1", .text), ("https://acme.slack.com/archives/C1", .chat), ("https://notslack.com", .text),
