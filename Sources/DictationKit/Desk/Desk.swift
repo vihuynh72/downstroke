@@ -5,6 +5,8 @@ import Carbon.HIToolbox
 public enum DeskError: LocalizedError, Equatable {
     /// The keyboard is no longer where the text was meant for.
     case elsewhere
+    /// It took so long that the person has gone on without it.
+    case late
     case password
     case noField
     /// With the name of the app.
@@ -17,7 +19,8 @@ public enum DeskError: LocalizedError, Equatable {
     /// One line for the person.
     public var errorDescription: String? {
         let reason = switch self {
-        case .elsewhere: "You went to another window."
+        case .elsewhere: "You went somewhere else."
+        case .late: "This took too long."
         case .password: "This is a password field."
         case .noField: "There is no text field here."
         case .notTaken(let app): "\(app.isEmpty ? "The app" : app) did not take it."
@@ -64,6 +67,7 @@ public actor Desk {
     public func place(sincePress: Duration = .zero) -> Place {
         let spot = reader.look()
         var place = spot.place
+        place.element = spot.field
         if let last, isRightBehindIt(spot, sincePress) { place.field = .text(before: last.text, selection: "", after: nil) }
         return place
     }
@@ -71,13 +75,14 @@ public actor Desk {
     /// Writes a text where the keyboard is now, instead of what is selected there, and exactly as it is. `Fit` makes it fit.
     /// It returns once the app has taken the text. What the person had copied is on the clipboard again a second later.
     ///
-    /// `place` is where the text was meant for. When the person has gone to another window since, it is not written.
+    /// `place` is where the text was meant for. When the person has gone to another window or another field since, it is not written, and
+    /// neither when it comes more than ten seconds later and they have gone on. `sincePress` is the same as in `place`.
     /// With `behindSelection`, what is selected stays and the text comes behind it.
-    public func insert(_ text: String, at place: Place? = nil, behindSelection: Bool = false) async throws {
+    public func insert(_ text: String, at place: Place? = nil, behindSelection: Bool = false, sincePress: Duration = .zero) async throws {
         guard !text.isEmpty else { return }
-        let keyboard = await keyboard()
-        guard behindSelection else { return try write(text, meantFor: place, keyboard) }
-        let spot = try target(for: text, meantFor: place)
+        let press = ContinuousClock.now - sincePress, keyboard = await keyboard()
+        guard behindSelection else { return try write(text, meantFor: place, press, keyboard) }
+        let spot = try target(for: text, meantFor: place, press)
         if let field = spot.field, let selection = spot.caret, !selection.isEmpty {
             let end = selection.upperBound..<selection.upperBound
             // Nearly every field does the same for this key, also one that does not let anybody else select.
@@ -86,7 +91,7 @@ public actor Desk {
                 _ = happens { reader.look().caret == end }
             }
         }
-        try write(text, meantFor: place, keyboard, when: { $0?.isEmpty != false }, orElse: .stillSelected)
+        try write(text, meantFor: place, press, keyboard, when: { $0?.isEmpty != false }, orElse: .stillSelected)
     }
 
     /// Puts another version in the place of the last text, and leaves everything else as it is. One undo brings the old version back,
@@ -96,13 +101,13 @@ public actor Desk {
     /// to them and this throws.
     public func replaceLast(with text: String, sincePress: Duration = .zero, at place: Place? = nil) async throws {
         guard !text.isEmpty else { return }
-        let keyboard = await keyboard(), spot = try target(for: text, meantFor: place)
+        let press = ContinuousClock.now - sincePress, keyboard = await keyboard(), spot = try target(for: text, meantFor: place, press)
         if let found = find(in: spot), let field = spot.field {
             guard reader.select(found.stretch, in: field) == found.text else { throw leave(text, .lastNotFound) }
-            return try write(text, meantFor: place, keyboard, when: { $0 == found.stretch })
+            return try write(text, meantFor: place, press, keyboard, when: { $0 == found.stretch })
         }
         guard isRightBehindIt(spot, sincePress), deletesIt(in: spot) else { throw leave(text, .lastNotFound) }
-        try write(text, meantFor: place, keyboard)
+        try write(text, meantFor: place, press, keyboard)
     }
 
     /// The last text as it stands there now, and how long ago it was written. Nil when it is gone or the keyboard is in another window.
@@ -141,28 +146,28 @@ public actor Desk {
         // Claude Code shows a paste of more than 800 letters as a few words, which one Delete takes away. The next ones would take what
         // stands before it.
         guard let last, case .text = spot.place.field, last.text.utf16.count <= 800, !last.text.contains(where: \.isNewline) else { return false }
-        return keys.delete(last.text.count) { isStillThere(spot.place) }
+        return keys.delete(last.text.count) { isStillThere(spot) }
     }
 
     // MARK: Writing
 
     /// Nothing in here waits for anybody else, so two texts cannot get mixed up. `isReady` is asked last of all, with what is selected
     /// by then.
-    private func write(_ text: String, meantFor place: Place?, _ keyboard: Keyboard, when isReady: (Range<Int>?) -> Bool = { _ in true },
-                       orElse error: DeskError = .lastNotFound) throws {
-        var spot = try target(for: text, meantFor: place)
+    private func write(_ text: String, meantFor place: Place?, _ press: ContinuousClock.Instant, _ keyboard: Keyboard,
+                       when isReady: (Range<Int>?) -> Bool = { _ in true }, orElse error: DeskError = .lastNotFound) throws {
+        var spot = try target(for: text, meantFor: place, press)
         // Where macOS lets no letters through, they are lost without a word. That nobody takes a paste is noticed.
         let mayType = keyboard.isPlain && spot.reach == .everything
         var isTyped = mayType && Self.losesPastes(spot.place) && !text.contains(where: \.isNewline)
         if !isTyped {
             isTyped = !withClipboard { $0.keep() } && mayType
             // What lies on the clipboard can take a moment to read, and the keyboard can be somewhere else by now.
-            spot = try target(for: text, meantFor: place)
+            spot = try target(for: text, meantFor: place, press)
         }
         guard isReady(spot.caret) else { throw leave(text, error) }
         let around = around(spot)
         guard isTyped ? type(text, in: spot, keyboard) : paste(text, in: spot, keyboard) else {
-            throw leave(text, spot.reach == .everything ? .notTaken(by: spot.place.app) : .notAllowed(in: spot.place.app))
+            throw leave(text, !isStillThere(spot) ? .elsewhere : spot.reach == .everything ? .notTaken(by: spot.place.app) : .notAllowed(in: spot.place.app))
         }
         last = LastText(text: text, spot: spot, around: around)
     }
@@ -175,14 +180,28 @@ public actor Desk {
         return (String(decoding: all[..<caret.lowerBound], as: UTF16.self), String(decoding: all[caret.upperBound...], as: UTF16.self))
     }
 
-    private func isStillThere(_ place: Place) -> Bool {
-        let now = reader.look().place
-        return !now.isElsewhere(than: place) && now.field != .password
+    private func isStillThere(_ spot: Spot) -> Bool {
+        let now = reader.look()
+        return !isElsewhere(now, than: spot.place, spot.field, isTouched: false) && now.place.field != .password
     }
 
-    private func target(for text: String, meantFor place: Place?) throws -> Spot {
+    /// Two terminals, two tabs or two chats can share a window, so the field decides where the app names it.
+    private func isElsewhere(_ now: Spot, than place: Place, _ old: Place.Element?, isTouched: Bool) -> Bool {
+        if now.place.isElsewhere(than: place) { return true }
+        // An app that names the same field anew with every question says nothing by that.
+        guard let old, let field = now.field, field != old, reader.look().field == field else { return false }
+        // Many web pages build their field anew by themselves, and then the old one is gone.
+        return isTouched || reader.exists(old)
+    }
+
+    /// `press` is when the person last pressed a key or clicked.
+    private func target(for text: String, meantFor place: Place?, _ press: ContinuousClock.Instant) throws -> Spot {
         let spot = reader.look()
-        if let place, spot.place.isElsewhere(than: place) { throw leave(text, .elsewhere) }
+        if let place {
+            let isTouched = place.time < press
+            if isElsewhere(spot, than: place, place.element, isTouched: isTouched) { throw leave(text, .elsewhere) }
+            if isTouched, place.time.duration(to: .now) > .seconds(10) { throw leave(text, .late) }
+        }
         switch spot.place.field {
         case .password: throw leave(text, .password)
         case .noField: throw leave(text, .noField)
@@ -220,7 +239,7 @@ public actor Desk {
     }
 
     private func type(_ text: String, in spot: Spot, _ keyboard: Keyboard) -> Bool {
-        let place = spot.place, isAllTyped = keys.type(text, newLine: { newLine(in: place, keyboard) }, while: { isStillThere(place) })
+        let place = spot.place, isAllTyped = keys.type(text, newLine: { newLine(in: place, keyboard) }, while: { isStillThere(spot) })
         // A field that says nothing, or that it is empty, is believed.
         guard isAllTyped, case .text(let before?, let selection, _) = place.field, !before.isEmpty || !selection.isEmpty else { return isAllTyped }
         return happens { reader.look().place.field != place.field }
