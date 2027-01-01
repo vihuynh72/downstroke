@@ -5,12 +5,28 @@ set -eu
 cd "$(dirname "$0")"
 
 APP="build/Downstroke.app"
-swift build -c release --arch arm64 --product Downstroke
-BIN="$(swift build -c release --arch arm64 --show-bin-path)/Downstroke"
+
+# The code that MLX runs on the GPU. Xcode cannot compile it without an extra download, so it comes out of the release of MLX
+# that Package.swift names. Only that one file is fetched from the archive. A new version has another place in it, and another sum.
+MLX="$(sed -n 's|.*/mlx-swift.git", exact: "\([0-9.]*\)".*|\1|p' Package.swift)"
+GPU=".build/mlx-$MLX.metallib"
+whole() { echo "ab33fa899429b4264e254103ba7d8166b74d8b936bf6e459b1884a70264fd73b  $GPU" | shasum -a 256 -c -s 2>/dev/null; }
+if ! whole; then
+	mkdir -p .build
+	curl -fsSL --retry 3 -r 102002845-103007051 "https://github.com/ml-explore/mlx-swift/releases/download/$MLX/Cmlx.xcframework.zip" |
+		tar -xOf - >"$GPU" 2>/dev/null || true
+	whole || { echo "The GPU code of MLX $MLX did not arrive whole" >&2; exit 1; }
+fi
+
+# When Swift drops its native build system, leave it out here. Then whoever builds needs "xcodebuild -downloadComponent MetalToolchain".
+BUILD="-c release --arch arm64 --traits MLX --build-system native"
+swift build $BUILD --product Downstroke
+BIN="$(swift build $BUILD --show-bin-path)/Downstroke"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Downstroke"
+cp "$GPU" "$APP/Contents/Resources/mlx.metallib"
 cp -R Fonts Icon/Downstroke.icns "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
