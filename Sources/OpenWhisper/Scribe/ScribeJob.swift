@@ -9,7 +9,7 @@ struct ScribeJob: Sendable {
     /// What kind of place the cursor is in, in words the model understands: "chat", "mail", "prompt for an AI tool", the same with
     /// ", in a terminal", "code", "a plain shell" or "other".
     var kind = ""
-    /// False where they can only read, such as on a page without a field.
+    /// False where the selection cannot be changed: on a page, and in what a terminal has printed.
     var canWrite = true
     /// The text before and after the cursor.
     var before = "", after = ""

@@ -8,11 +8,20 @@ public enum OpenText {
     /// Empty for a place that keeps passwords, and where the app does not say what it shows. It asks the app many short questions, so
     /// keep it away from the main thread.
     public static func read(_ place: Place, isChat: Bool = false, atMost length: Int = 8_000, within time: Duration = .milliseconds(300)) -> String {
-        var pid: pid_t = 0
-        guard place.field != .password, let window = place.home?.node, AXUIElementGetPid(window, &pid) == .success else { return "" }
+        guard place.field != .password, let window = place.home?.node else { return "" }
         // Where nobody can write, the whole page has the keyboard.
-        let cursor = place.field == .noField ? nil : ScreenNode(element: AXUIElementCreateApplication(pid)).node(kAXFocusedUIElementAttribute)
-        return read(ScreenNode(element: window), cursor: cursor, isChat: isChat, atMost: length, until: .now + time)
+        return read(ScreenNode(element: window), cursor: place.field == .noField ? nil : focus(of: place), isChat: isChat, atMost: length, until: .now + time)
+    }
+
+    /// What is selected, also where nobody can write, such as on a page or in a terminal. Empty when nothing is, or the app does not say.
+    public static func selection(in place: Place) -> String { focus(of: place)?.selection ?? "" }
+
+    /// What has the keyboard in the app of a place. Nil when nobody may read it.
+    private static func focus(of place: Place) -> ScreenNode? {
+        var pid: pid_t = 0
+        guard place.field != .password, let window = place.home?.node, AXUIElementGetPid(window, &pid) == .success else { return nil }
+        let focus = ScreenNode(element: AXUIElementCreateApplication(pid)).node(kAXFocusedUIElementAttribute)
+        return focus?.look() == nil ? nil : focus
     }
 
     static func read<Node: TextNode>(_ window: Node, cursor: Node?, isChat: Bool, atMost length: Int = 8_000, until end: ContinuousClock.Instant) -> String {
@@ -182,6 +191,15 @@ struct ScreenNode: TextNode {
             return out as? String
         }
         return [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute].lazy.compactMap { copy($0) as? String }.first { !$0.isEmpty }
+    }
+
+    var selection: String? {
+        if let text = copy(kAXSelectedTextAttribute) as? String, !text.isEmpty { return text }
+        // On a page it goes from mark to mark.
+        var text: CFTypeRef?
+        guard let marks = copy(kAXSelectedTextMarkerRangeAttribute) else { return nil }
+        AXUIElementCopyParameterizedAttributeValue(element, kAXStringForTextMarkerRangeParameterizedAttribute as CFString, marks, &text)
+        return text as? String
     }
 
     func copy(_ key: String) -> AnyObject? {
