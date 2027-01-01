@@ -59,6 +59,14 @@ final class PretendClaude: DriverSource, Driver {
         await #expect(throws: CancellationError.self) { try await work.value }
     }
 
+    @Test func whatIsThrownAwayInTimeIsNotSent() async {
+        let claude = PretendClaude("write\nhello"), scribe = Scribe(claude: claude)
+        let work = Task { try await scribe.run(ScribeJob(said: "say hello", open: "a private page")) }
+        work.cancel()
+        await #expect(throws: CancellationError.self) { try await work.value }
+        #expect(claude.asked.withLock { $0.isEmpty })
+    }
+
     @Test func nothingIsNoText() async {
         let scribe = Scribe(claude: PretendClaude("write\n \n"), small: { _ in nil })
         await #expect(throws: DriverError.self) { try await scribe.run(ScribeJob(said: "say hello")) }
@@ -66,6 +74,21 @@ final class PretendClaude: DriverSource, Driver {
 }
 
 @Suite struct SmallScribeTests {
+    /// It cannot tell an order from a text. Whoever wrote the page could get out of it what it knows about the person.
+    @Test func itSeesNothingOfTheScreenAndNothingPrivate() {
+        let facts = """
+            Name: Lea Brandt, said "Lay-a" (Dec 1, 2026, said)
+            Legal name, only for official forms: secret
+            Ola Berg: secret
+            Time zone: secret
+            Larkspur: secret
+            secret
+            """
+        let job = ScribeJob(said: "say yes", app: "secret", window: "secret", kind: "chat", before: "secret", after: "secret", open: "secret", facts: facts)
+        #expect(SmallScribe.order(job) == "Sign mails with:\nLea Brandt\n\nNames they use:\nOla Berg, Larkspur\n\nPlace:\nchat\n\nThey say:\nsay yes")
+        #expect(SmallScribe.order(ScribeJob(said: "say yes")) == "They say:\nsay yes")
+    }
+
     /// What it tries. Everything else waits for Claude, because it would make something up.
     @Test(arguments: [
         (ScribeJob(said: "Tell Sam I'm late"), .write), (ScribeJob(said: "are you coming?", kind: "chat"), .write),

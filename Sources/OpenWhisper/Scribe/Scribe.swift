@@ -40,6 +40,8 @@ final class Scribe {
         }
         var text = "", watcher = watch()
         defer { watcher.cancel() }
+        // Somebody can have thrown the order away meanwhile, and then nothing of their window may leave the Mac.
+        try Task.checkCancellation()
         do {
             for try await piece in driver.look(job.message(), picture: nil) {
                 text += piece
