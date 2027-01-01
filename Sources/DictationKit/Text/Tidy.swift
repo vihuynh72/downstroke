@@ -1,0 +1,40 @@
+import Foundation
+
+/// Makes what was heard into what the person meant to write: names right, false starts gone, corrections carried out. Apart from that
+/// every word is their own.
+public actor Tidy {
+    private let proofreader = Proofreader()
+
+    public init() {}
+
+    /// Loads the model that macOS has built in, which takes about a second. Nobody has to wait for it, so call it when somebody begins to talk.
+    public func getReady() async {
+        await proofreader.getReady()
+        // The dictionary and the word classes take a moment the first time too.
+        _ = Fit.isKnown("word") && Grammar.tags(of: "A word.").isEmpty
+    }
+
+    /// `limit` is how long it may take. A correction that takes longer stays as it was said, and nil waits for all of them.
+    /// Call it while somebody talks with all that they have said so far. What was corrected once is not asked again, so in the end only
+    /// the last words are left to do.
+    public func tidied(_ heard: String, for kind: PlaceKind, names: SoundAlikes, within limit: Duration? = nil) async -> String {
+        let end = limit.map { ContinuousClock.now + $0 }, text = names.corrected(heard)
+        if kind == .shell || kind == .code { return Self.verbatim(text, in: kind, names: names) }
+        var tidy = ""
+        for piece in SpokenCorrections.pieces(of: Stumbles.removed(from: text)) {
+            guard piece.mayBeWrong else { tidy += piece.text; continue }
+            // The model does not care for the space behind it.
+            let space = String(piece.text.reversed().prefix(while: \.isWhitespace).reversed()), said = String(piece.text.dropLast(space.count))
+            if let plain = PlainCorrections.carriedOut(said) { tidy += plain + space } else { tidy += await proofreader.corrected(said, until: end) + space }
+        }
+        return kind == .mail ? Letter.laidOut(tidy) : tidy
+    }
+
+    /// Without the capital letter and the full stop that a speech model puts around every sentence.
+    private static func verbatim(_ text: String, in kind: PlaceKind, names: SoundAlikes) -> String {
+        let text = text.hasSuffix(".") && !text.hasSuffix("..") ? String(text.dropLast()) : text, word = text.prefix { !$0.isWhitespace }
+        // Commands are small, whatever they are called. In code a name keeps its capital letter.
+        guard word != "I", !word.hasPrefix("I'"), !word.dropFirst().contains(where: \.isUppercase), kind == .shell || !names.stand(atTheStartOf: text) else { return text }
+        return text.prefix(1).lowercased() + text.dropFirst()
+    }
+}
