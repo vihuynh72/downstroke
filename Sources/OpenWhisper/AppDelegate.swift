@@ -4,8 +4,8 @@ import DictationKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
-    private let archive = Archive()
-    private lazy var panel = Panel(model: PanelModel(archive: archive, settings: Settings(archive: archive)))
+    private lazy var dictating = Dictating()
+    private lazy var panel = Panel(model: PanelModel(archive: dictating.archive, settings: Settings(archive: dictating.archive)))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.target = self
         item.button?.action = #selector(togglePanel)
         statusItem = item
+        dictating.onText = { [panel] in panel.model.look() }
     }
 
     @objc private func togglePanel() { panel.toggle(under: statusItem?.button) }
