@@ -193,7 +193,8 @@ extension NSPasteboard {
         (app.hangs, app.answers) = (true, !isEarly)
         app.later = { [app] in app.answers = false }
         let writing = Task { try await desk.insert("we go.", at: place) }
-        try await Task.sleep(for: .milliseconds(900))
+        while app.waiting.isEmpty { try await Task.sleep(for: .milliseconds(1)) }
+        try await Task.sleep(for: .milliseconds(700))
         app.goOn()
         try await writing.value
         #expect(app.text == "we go.")

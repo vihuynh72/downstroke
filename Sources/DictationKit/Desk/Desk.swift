@@ -310,6 +310,8 @@ public actor Desk {
             var isTaken = lent.isTaken(within: patience), waits = 1
             // An app that no longer names its window hangs. It gets to the cmd+V when it wakes up.
             while !isTaken, waits < 10, spot.place.home != nil, reader.look().place.home == nil { (isTaken, waits) = (lent.isTaken(within: patience), waits + 1) }
+            // It has only just woken up, and the cmd+V is the next thing that it gets to.
+            if !isTaken, waits > 1 { isTaken = lent.isTaken(within: patience) }
             if isTaken { continue }
             // Letters only go where a field is known to be, because elsewhere they could be shortcuts.
             guard case .text = spot.place.field, keyboard.isPlain, reader.look().place.home != nil, isStillThere(spot) else { return false }
