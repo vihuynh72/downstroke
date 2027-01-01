@@ -9,10 +9,20 @@ struct Spot {
     /// How far macOS lets this app into the one that has the keyboard.
     var reach = Reach.everything
     var field: Place.Element?
+    /// The cursor or what is selected, as the field counts its letters.
+    var caret: Range<Int>?
+}
+
+/// What the desk wants to know from other apps. In tests a pretend app answers.
+protocol Reader {
+    func look() -> Spot
+    func text(of field: Place.Element) -> String?
+    func counted(in field: Place.Element) -> String?
+    func select(_ stretch: Range<Int>, in field: Place.Element) -> String?
 }
 
 /// Finds the field that has the keyboard, and reads what stands around its cursor. What is in a password field is never read.
-final class FieldReader {
+final class FieldReader: Reader {
     /// Browsers and apps built on them tell about their fields only after they were asked for it once.
     private var asked: [pid_t: ContinuousClock.Instant] = [:]
     /// An app that hangs must not hold up the person, so after this nobody is asked anything.
@@ -32,6 +42,30 @@ final class FieldReader {
         end = .now + .milliseconds(100)
         guard (copy(field.node, kAXNumberOfCharactersAttribute) as? Int) ?? 0 < 20_000 else { return nil }
         return copy(field.node, kAXValueAttribute) as? String
+    }
+
+    /// The same, with every letter at the place where the cursor counts it. Here the breaks between paragraphs can be missing.
+    func counted(in field: Place.Element) -> String? {
+        end = .now + .milliseconds(100)
+        let count = copy(field.node, kAXNumberOfCharactersAttribute) as? Int ?? 0
+        guard count < 100_000 else { return nil }
+        // On a web page the number of letters can include breaks that are not counted.
+        guard let all = ask(field.node, kAXTextMarkerRangeForUIElementParameterizedAttribute, field.node),
+              let text = ask(field.node, kAXStringForTextMarkerRangeParameterizedAttribute, all) as? String else { return text(from: 0, count: count, in: field.node) }
+        return text
+    }
+
+    /// Selects a stretch and gives back what stands there by then. Nil when the field does not let anybody else select.
+    func select(_ stretch: Range<Int>, in field: Place.Element) -> String? {
+        end = .now + .milliseconds(300)
+        var range = CFRange(location: stretch.lowerBound, length: stretch.count)
+        guard let value = AXValueCreate(.cfRange, &range),
+              ask(field.node, { AXUIElementSetAttributeValue($0, kAXSelectedTextRangeAttribute as CFString, value) }) else { return nil }
+        while .now < end {
+            if caret(in: field.node) == stretch { return text(from: stretch.lowerBound, count: stretch.count, in: field.node) }
+            usleep(3000)
+        }
+        return nil
     }
 
     /// The app that has the keyboard. A panel such as Spotlight takes it without coming to the front.
@@ -77,7 +111,7 @@ final class FieldReader {
         spot.place.isTerminal = spot.place.isTerminal || Place.isTerminal("", classes: classes)
         // On the web a text that is only there to be read looks the same otherwise.
         spot.place.field = classes != nil && !canBeChanged(field) ? .noField
-            : spot.place.isTerminal ? .text(before: nil, selection: "", after: nil) : around(field)
+            : spot.place.isTerminal ? .text(before: nil, selection: "", after: nil) : around(field, &spot.caret)
     }
 
     /// Asks an app for its page. A browser takes about two seconds for that, and asking again would start them anew.
@@ -93,16 +127,23 @@ final class FieldReader {
 
     // MARK: Around the cursor
 
-    private func around(_ field: AXUIElement) -> Place.Field {
-        var caret = CFRange()
+    private func caret(in field: AXUIElement) -> Range<Int>? {
+        var range = CFRange()
         guard let value = copy(field, kAXSelectedTextRangeAttribute), CFGetTypeID(value) == AXValueGetTypeID(),
-              AXValueGetValue(value as! AXValue, .cfRange, &caret) else { return .text(before: nil, selection: "", after: nil) }
-        let start = max(0, caret.location - 1000), end = caret.location + caret.length, length = copy(field, kAXNumberOfCharactersAttribute) as? Int ?? end
-        var before = text(from: start, count: caret.location - start, in: field), selection = text(from: caret.location, count: caret.length, in: field) ?? ""
+              AXValueGetValue(value as! AXValue, .cfRange, &range), range.location >= 0, range.length >= 0 else { return nil }
+        return range.location..<range.location + range.length
+    }
+
+    private func around(_ field: AXUIElement, _ caret: inout Range<Int>?) -> Place.Field {
+        caret = self.caret(in: field)
+        guard let caret else { return .text(before: nil, selection: "", after: nil) }
+        if isHint(field) { return .text(before: "", selection: "", after: "") }
+        let start = max(0, caret.lowerBound - 1000), end = caret.upperBound, length = copy(field, kAXNumberOfCharactersAttribute) as? Int ?? end
+        var before = text(from: start, count: caret.lowerBound - start, in: field), selection = text(from: caret.lowerBound, count: caret.count, in: field) ?? ""
         var after = text(from: end, count: min(1000, max(0, length - end)), in: field)
         if let line = line(in: field) {
             (before, after) = (before.map { Self.broken($0, before: line.before) }, line.after)
-            if caret.length > 0, length < 20_000, let all = copy(field, kAXValueAttribute) as? String { selection = Self.broken(selection, as: all) }
+            if !caret.isEmpty, length < 20_000, let all = copy(field, kAXValueAttribute) as? String { selection = Self.broken(selection, as: all) }
         }
         return .text(before: before.map(Self.visible), selection: selection, after: after.map(Self.visible))
     }
@@ -115,8 +156,23 @@ final class FieldReader {
         return all.substring(with: NSRange(location: start, length: count))
     }
 
+    /// Whether nothing is in a field but the words that explain it. Chromium counts them as its text, and the cursor can stand behind them.
+    private func isHint(_ field: AXUIElement) -> Bool {
+        guard isToBeEdited(field) else { return false }
+        var node = field
+        for _ in 0..<5 {
+            var out: CFArray?
+            guard ask(node, { AXUIElementCopyAttributeValues($0, kAXChildrenAttribute as CFString, 0, 1, &out) }), let first = (out as? [AXUIElement])?.first else { return false }
+            if copy(first, kAXRoleAttribute) as? String == kAXStaticTextRole {
+                return !isToBeEdited(first) && copy(first, kAXValueAttribute) as? String == (copy(field, kAXValueAttribute) as? String)?.trimmingCharacters(in: .newlines)
+            }
+            node = first
+        }
+        return false
+    }
+
     /// What stands on both sides of the cursor in its paragraph. Only web pages know that, and only they need it: some count their
-    /// letters without the breaks between paragraphs, and count what is written in an empty field to explain it.
+    /// letters without the breaks between paragraphs.
     private func line(in field: AXUIElement) -> (before: String, after: String)? {
         guard let value = copy(field, kAXSelectedTextMarkerRangeAttribute), CFGetTypeID(value) == AXTextMarkerRangeGetTypeID() else { return nil }
         let start = AXTextMarkerRangeCopyStartMarker(value as! AXTextMarkerRange), end = AXTextMarkerRangeCopyEndMarker(value as! AXTextMarkerRange)
@@ -127,9 +183,6 @@ final class FieldReader {
         func text(_ from: AXTextMarker, _ to: AXTextMarker) -> String? {
             ask(field, kAXStringForTextMarkerRangeParameterizedAttribute, AXTextMarkerRangeCreate(nil, from, to)) as? String
         }
-        // The cursor can stand behind such an explanation as if it was text.
-        if let text = ask(field, kAXUIElementForTextMarkerParameterizedAttribute, start), CFGetTypeID(text) == AXUIElementGetTypeID(),
-           isToBeEdited(field), !isToBeEdited(text as! AXUIElement) { return ("", "") }
         guard let first = paragraph(around: start), let last = paragraph(around: end),
               let before = text(AXTextMarkerRangeCopyStartMarker(first), start), let after = text(end, AXTextMarkerRangeCopyEndMarker(last)) else { return nil }
         return (before, after)

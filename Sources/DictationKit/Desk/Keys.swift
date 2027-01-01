@@ -91,6 +91,17 @@ struct Keys {
         return true
     }
 
+    /// Takes letters away before the cursor. It asks `isWanted` like `type`.
+    func delete(_ count: Int, while isWanted: () -> Bool) -> Bool {
+        for i in 1...count {
+            if i % 40 == 0, !isWanted() { return false }
+            send(CGKeyCode(kVK_Delete), down: true)
+            send(CGKeyCode(kVK_Delete), down: false)
+            usleep(1000)
+        }
+        return true
+    }
+
     /// One key can carry at most 20 UTF-16 units. Never half a surrogate pair.
     static func pieces(of text: some StringProtocol) -> [[UInt16]] {
         var pieces: [[UInt16]] = [], rest = Array(text.utf16)[...]
