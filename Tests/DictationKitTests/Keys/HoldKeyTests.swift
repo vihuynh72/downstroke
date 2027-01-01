@@ -151,7 +151,7 @@ import Testing
     }
 
     @Test func aHoldWithBothKeysEndsWithFn() {
-        let holds = ["FC fc", "FC cf", "CF fc", "CF cf", "FCc f", "CFc f", "FCcC fc", "FCcC cf", "FCfcFC fc", "CFfF cf", "FCc Cc f"]
+        let holds = ["FC fc", "FC cf", "CF fc", "CF cf", "FCc f", "CFc f", "FCcC fc", "FCcC cf", "FCfcFC fc", "CFfF cf", "FCc CcCc f"]
         // Control was only tapped, in a first touch and in the hold after it.
         let taps = ["FCcfFCc f", "CFcfCFc f"]
         for keys in holds + taps { for speed in speeds {
@@ -222,6 +222,7 @@ import Testing
 
     @Test func withFreeHandsFnEndsItWhenItComesUpOrIsHeld() {
         #expect(signs(twice + [(30, press), (30.29, isHeld)]) == [.begin(.dictate), .lock])
+        #expect(signs(twice + [(30, press), (30.3, isHeld)]) == [.begin(.dictate), .lock, .finish])
         #expect(signs(twice + [(30, press), (30.3, isHeld), (31, .release)]) == [.begin(.dictate), .lock, .finish])
         #expect(signs(twice + [(30, press), (30.1, .release)]) == [.begin(.dictate), .lock, .finish])
     }
