@@ -14,8 +14,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "DictationKit", dependencies: [.product(name: "FluidAudio", package: "FluidAudio")]),
+        // A target of its own, so that whoever uses only DictationKit does not build the larger model.
+        .target(name: "BigEars", dependencies: ["DictationKit"]),
         .executableTarget(name: "OpenWhisper", dependencies: ["DictationKit"]),
         .testTarget(name: "DictationKitTests", dependencies: ["DictationKit"]),
+        .testTarget(name: "BigEarsTests", dependencies: ["BigEars", "DictationKit"]),
         .testTarget(name: "OpenWhisperTests", dependencies: ["OpenWhisper", "DictationKit"]),
     ],
     swiftLanguageModes: [.v5]
