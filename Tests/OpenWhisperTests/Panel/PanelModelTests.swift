@@ -201,6 +201,34 @@ import Testing
         #expect(panel.trouble == nil)
     }
 
+    @Test func anOpenedRowBringsItsSound() async throws {
+        try await open(["silent"])
+        // Half a second of it, a pause, and half a second more quietly. Nothing is played.
+        let tone = (0..<8_000).map { Float(sin(Double($0) / 6)) * 0.5 }
+        try await archive.keep(said("spoken", at: 9), sound: tone + [Float](repeating: 0, count: 8_000) + tone.map { $0 / 2 })
+        panel.begin()
+        await panel.settle()
+        _ = panel.press(.open)
+        await panel.opening?.value
+        let sound = try #require(panel.sound)
+        #expect(abs(sound.seconds - 1.5) < 0.05 && !sound.isPlaying && sound.way == 0)
+        let url = try #require(await archive.sound(of: panel.chosen!)), strokes = Sound.strokes(of: url)
+        #expect(strokes.count == Sound.pieces && strokes[2...9].allSatisfy { $0! > 0.9 } && strokes[14...21].allSatisfy { $0 == nil })
+        #expect(strokes[26...33].allSatisfy { abs($0! - 0.5) < 0.1 })
+        _ = panel.press(.open)
+        #expect(panel.sound == nil && panel.opened == nil)
+    }
+
+    @Test func aTextWithoutSoundSaysSo() async throws {
+        try await open(["silent"])
+        _ = panel.press(.play)
+        await panel.opening?.value
+        // It stays open, whether it was before or not.
+        #expect(panel.opened == panel.chosen && panel.trouble == "There is no sound of this one" && heard.last == panel.trouble)
+        _ = panel.press(.play)
+        #expect(panel.opened == panel.chosen)
+    }
+
     /// What another start of the app would find.
     private func saved() async throws -> [String] {
         await panel.writing?.value

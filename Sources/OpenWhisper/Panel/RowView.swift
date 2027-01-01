@@ -30,6 +30,7 @@ struct RowView: View {
                 .accessibilityValue("\(row.app), \(row.date.formatted(.relative(presentation: .named)))\(row.isScribe ? ", Scribe" : "")")
                 .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { panel.copy(row) }
+                .accessibilityAction(named: "Play") { panel.play(row) }
                 .accessibilityAction(named: "Correct") { panel.correct(row) }
                 .accessibilityAction(named: "Delete") { panel.delete(row) }
                 .overlay(alignment: .topTrailing) { end }
@@ -53,6 +54,7 @@ struct RowView: View {
 
     private var tools: some View {
         HStack(spacing: 16) {
+            if let sound = panel.sound, panel.correction == nil { SoundView(sound: sound) }
             Spacer()
             if panel.correction == nil {
                 Signs(signs: [.init("square.on.square", "Copy", "↩") { panel.copy(row) }, .init("character.cursor.ibeam", "Correct", "⌘E") { panel.correct(row) },
