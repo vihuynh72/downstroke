@@ -15,7 +15,7 @@ public protocol Hearing: Sendable {
 public struct HearingError: LocalizedError, Equatable {
     public let errorDescription: String?
 
-    init(_ line: String) { errorDescription = line }
+    public init(_ line: String) { errorDescription = line }
 }
 
 /// Cohere Transcribe 2 Nano, which runs on this Mac.

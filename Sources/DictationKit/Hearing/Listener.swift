@@ -1,0 +1,189 @@
+import AVFoundation
+
+/// What somebody said while the key was down.
+public struct Heard: Equatable, Sendable {
+    /// Empty when nobody spoke.
+    public var text: String
+    /// Everything the microphone heard, at 16 kHz. It is there also when it could not be read.
+    public var sound: [Float]
+    /// Why the text is missing or not whole, in one line for the person.
+    public var problem: String?
+
+    public init(text: String = "", sound: [Float] = [], problem: String? = nil) {
+        (self.text, self.sound, self.problem) = (text, sound, problem)
+    }
+
+    public var seconds: Double { Double(sound.count) / Double(VoiceMeter.sampleRate) }
+}
+
+/// Hears somebody from `begin` to `finish` and turns what they said into text, on this Mac.
+public actor Listener {
+    /// What it works with. Tests bring their own.
+    public struct Parts: Sendable {
+        public var ears: any Hearing = Ears()
+        public var models = Archive.standardFolder.appending(path: "models")
+        public var mayListen: @Sendable () async -> Bool = { await AVCaptureDevice.requestAccess(for: .audio) }
+        public var source: @Sendable (_ onAudio: @escaping @Sendable ([Float], Double) -> Void,
+                                      _ onFailure: @escaping @Sendable (String) -> Void) -> any SoundSource = {
+            Microphone(onAudio: $0, onFailure: $1)
+        }
+        /// How long the model stays in memory after the last dictation.
+        public var modelStays = Duration.seconds(600)
+
+        public init() {}
+    }
+
+    /// How loud it is, a few hundredths of a second after it was heard.
+    public nonisolated let meter = VoiceMeter()
+
+    private let parts: Parts
+    private var recording: Recording?
+    private var mayListen = false
+    private var loading: Task<Void, Error>?
+    private var resting: Task<Void, Error>?
+
+    /// What the microphone has heard, piece by piece, and nil at the moment when the key goes up.
+    private typealias Audio = AsyncThrowingStream<[Float]?, Error>
+
+    /// One dictation, until its sound is complete.
+    private final class Recording {
+        let microphone: any SoundSource
+        let feed: Audio.Continuation
+        /// Ends with the sound. Nil until the microphone is open.
+        var listening: Task<Void, Never>?
+        var sound: [Float] = []
+        var problem: String?
+
+        init(_ microphone: any SoundSource, _ feed: Audio.Continuation) {
+            (self.microphone, self.feed) = (microphone, feed)
+        }
+    }
+
+    public init(parts: Parts = Parts()) { self.parts = parts }
+
+    /// Gets the model ready, which takes a fifth of a second. The first time ever it is downloaded, and `progress` goes from 0 to 1
+    /// then. The first time after an update of the app or of macOS it takes up to half a minute.
+    public func load(progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
+        let task = loading ?? Task { [parts] in
+            // The first look at the devices takes 40 ms, so it happens before somebody waits for it.
+            _ = InputDevice.current
+            try await parts.ears.load(from: parts.models, progress: progress)
+        }
+        loading = task
+        do {
+            try await task.value
+        } catch {
+            if loading == task { loading = nil }
+            throw error
+        }
+        restLater()
+    }
+
+    /// Opens the microphone, and returns when it is open. What is said while the model is still loading waits for it.
+    /// `onLoss` is told when the microphone goes away later on and there is no other. What was heard until then is still there.
+    public func begin(onLoss: @escaping @Sendable (String) -> Void = { _ in }) async throws {
+        drop()
+        resting?.cancel()
+        Task { try? await load() }
+
+        let (audio, feed) = Audio.makeStream(), converter = SpeechConverter()
+        let microphone = parts.source(
+            { [meter] sound, rate in
+                let samples = converter.convert(sound, from: rate)
+                meter.hear(samples, at: Date.timeIntervalSinceReferenceDate)
+                feed.yield(samples)
+            },
+            { feed.finish(throwing: HearingError($0)) })
+        let recording = Recording(microphone, feed)
+        self.recording = recording
+        if !mayListen { mayListen = await parts.mayListen() }
+        // Meanwhile the key can have gone up.
+        guard self.recording === recording else { return }
+        do {
+            guard mayListen else { throw HearingError("Allow the microphone in System Settings, under Privacy & Security") }
+            microphone.start()
+            // The first sound proves that it works.
+            for try await samples in audio {
+                recording.sound = samples ?? []
+                break
+            }
+        } catch {
+            if self.recording === recording { drop() }
+            throw error
+        }
+        guard self.recording === recording else { return }
+        recording.listening = Task { await listen(to: audio, for: recording, onLoss) }
+    }
+
+    /// Ends with the microphone, or soon after the key has gone up.
+    private func listen(to audio: Audio, for recording: Recording, _ onLoss: @Sendable (String) -> Void) async {
+        var loudness = Loudness(), end: Int?
+        loudness.hear(recording.sound)
+        do {
+            for try await samples in audio {
+                if samples == nil { end = recording.sound.count }
+                recording.sound += samples ?? []
+                loudness.hear(samples ?? [])
+                // People let go of the key on the last sound, so it goes on until that is over.
+                if let end, loudness.silence >= 0.1 || recording.sound.count - end >= Self.longestTail { return }
+            }
+        } catch {
+            recording.problem = error.localizedDescription
+            onLoss(error.localizedDescription)
+        }
+    }
+
+    private static let longestTail = VoiceMeter.sampleRate * 3 / 10
+
+    /// Closes the microphone once the last word is over, and returns what was said since `begin`.
+    public func finish() async -> Heard {
+        guard let recording else { return Heard() }
+        self.recording = nil
+        guard let listening = recording.listening else {
+            close(recording)
+            return Heard(problem: "The microphone was not open yet")
+        }
+        recording.feed.yield(nil)
+        // Nothing comes any more from a microphone that has just gone away.
+        let limit = Task {
+            try await Task.sleep(for: .milliseconds(400))
+            recording.feed.finish()
+        }
+        await listening.value
+        limit.cancel()
+        close(recording)
+        var heard = Heard(sound: recording.sound, problem: recording.problem)
+        do {
+            try await load()
+            heard.text = try await parts.ears.read(heard.sound)
+        } catch {
+            heard.problem = error.localizedDescription
+        }
+        restLater()
+        return heard
+    }
+
+    /// Closes the microphone and forgets what was said.
+    public func drop() {
+        if let recording { close(recording) }
+        recording = nil
+        restLater()
+    }
+
+    private func close(_ recording: Recording) {
+        recording.microphone.stop()
+        recording.feed.finish()
+    }
+
+    /// Gives the memory of the model back when nobody has dictated for a while.
+    private func restLater() {
+        resting?.cancel()
+        guard recording == nil else { return }
+        resting = Task {
+            try await Task.sleep(for: parts.modelStays)
+            try Task.checkCancellation()
+            loading = nil
+            await parts.ears.rest()
+        }
+    }
+}
