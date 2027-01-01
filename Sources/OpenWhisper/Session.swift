@@ -181,7 +181,7 @@ final class Session {
         // First of all it is kept, whatever comes after.
         do {
             try await parts.archive.keep(Dictation(id: talk.id, date: talk.start, seconds: heard.seconds, heard: heard.text, text: heard.text,
-                                                   app: place.app, bundle: place.bundle, window: place.window, isScribe: talk.mode == .scribe),
+                                                   app: place.app, bundle: place.bundle, isScribe: talk.mode == .scribe),
                                          sound: heard.sound)
         } catch {
             tell("Your text could not be saved: \(error.localizedDescription)", sign: "externaldrive.badge.xmark")
