@@ -35,6 +35,7 @@ func browser(_ app: String, _ arguments: [String] = []) {
         if !until(60, { web("document.title", tab: tab) == "Fields \(tab)" }) { note("       the page does not come"); picture("no page") }
     }
     open(1)
+    guard web("document.title") == "Fields 1" else { return check("the page comes", false) }
     until(10) { front() == app }; wait(2)
     picture("\(app) at first")
     copy("what I had copied")

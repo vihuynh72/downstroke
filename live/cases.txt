@@ -1,10 +1,6 @@
-facts
-own start second middle again escape
-own start terminal panel
-start habits manager small
-start many
-start scribe
-start code
-start willow
-start firefox
-allow
+start second middle free escape elsewhere again
+start terminal tabs
+start chrome fieldsInChrome
+start safari fieldsInSafari
+start scribe replacing slips
+start names panel

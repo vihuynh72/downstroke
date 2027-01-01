@@ -3,6 +3,12 @@ import AppKit
 setbuf(stdout, nil)
 try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 let wanted = CommandLine.arguments.dropFirst()
+// Whatever hangs, the rest gets its turn.
+Thread {
+    Thread.sleep(forTimeInterval: Double(ProcessInfo.processInfo.environment["LIMIT"] ?? "420")!)
+    note("WRONG  \(current) took too long"); picture("it took too long")
+    shell("pkill -9 -x \(theApp.deletingPathExtension().lastPathComponent)"); exit(1)
+}.start()
 /// What the bar shows all the time.
 let watch = BarWatch()
 for name in wanted {

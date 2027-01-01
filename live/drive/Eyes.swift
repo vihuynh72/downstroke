@@ -160,7 +160,7 @@ func picture(_ name: String, _ rect: CGRect? = nil) {
     var arguments = ["-x"]
     if let rect { arguments.append("-R\(Int(rect.minX)),\(Int(rect.minY)),\(Int(rect.width)),\(Int(rect.height))") }
     run("/usr/sbin/screencapture", arguments + [file.path], limit: 10)
-    lock.withLock { if rect != nil { shots.append((name, file)) } }
+    lock.withLock { if let rect, rect.height < 200 { shots.append((name, file)) } }
 }
 
 /// All small pictures on one sheet, each with its name.

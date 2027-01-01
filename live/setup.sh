@@ -12,6 +12,8 @@ osascript -e 'set volume output volume 100'; osascript -e 'get volume settings'
 defaults write com.apple.HIToolbox AppleFnUsageType -int 0
 defaults write dev.vihuynh72.dictation mutesOtherSound -bool false
 grep -qw code live/cases.txt && brew install --cask visual-studio-code 2>&1 | tail -1
+# Nobody is there to say that these may be opened.
+sudo xattr -dr com.apple.quarantine "/Applications/Google Chrome.app" "/Applications/Microsoft Edge.app" /Applications/Firefox.app "/Applications/Visual Studio Code.app" 2>/dev/null
 # macOS would offer to open what was open before.
 defaults write com.apple.TextEdit NSQuitAlwaysKeepsWindows -bool false
 # A light desk, so that the bar can be seen on it.

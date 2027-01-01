@@ -48,8 +48,18 @@ func panelCase() {
 
     note("   -- dictating into the search field")
     openPanel(); _ = watch.take()
+    // What another program is told about the field that has the keyboard.
+    let its = AXUIElementCreateApplication(pid), holder = node(ax(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute))
+    var who: pid_t = 0; if let holder { AXUIElementGetPid(holder, &who) }
+    let it = node(ax(its, kAXFocusedUIElementAttribute))
+    let role: String = it.flatMap { ax($0, kAXRoleAttribute) as? String } ?? "not told", said: [String] = it.map { words(in: $0, depth: 0) } ?? []
+    let owner: String = NSRunningApplication(processIdentifier: who)?.localizedName ?? "nobody"
+    note("       in front \(front()), the keyboard belongs to \(owner), its field is \(role) \(said)")
+    for window in ax(its, kAXWindowsAttribute) as? [AXUIElement] ?? [] { let isFocused = ax(window, kAXFocusedAttribute) as? Bool ?? false; note("       a window: \(ax(window, kAXTitleAttribute) as? String ?? ""), focused \(isFocused)") }
     let before = history().count
     talk("Garden."); until(60) { history().count > before }; wait(3)
+    let told = watch.take(), isOnClipboard = told.contains { $0.contains("clipboard") }
+    check("it is written into the search field", !isOnClipboard, told.joined(separator: " > "))
     picture("dictated into the search field", panel?.rect); picture("dictated into the search field, the screen")
     note("       the panel: \(panel == nil ? "gone" : "there"), it shows \(panelWords().prefix(6)), bar \(watch.take()), TextEdit \(field().debugDescription)")
     if panel != nil { tap(kVK_Escape); wait(0.5); if panel != nil { tap(kVK_Escape) } }; wait(0.5)

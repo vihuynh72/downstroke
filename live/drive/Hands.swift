@@ -94,7 +94,7 @@ func voice(_ text: String, rate: Int = 185) -> URL {
 }
 
 private var playing: AVAudioPlayer?
-/// Says it into the microphone, and returns how long that takes.
+/// Says it into the microphone, and returns how long that takes. Make the voice before a key goes down, because that takes a second.
 @discardableResult
 func say(_ text: String) -> Double {
     let player = try! AVAudioPlayer(contentsOf: voice(text))

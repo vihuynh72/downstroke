@@ -84,6 +84,9 @@ func first() {
 
 /// Only starts it, for the cases behind this one.
 func start() {
+    for text in ["This is something that I do not want to write after all.", "No.", "These are free hands.", "The blue one is still on the lake.", "Nobody has closed it.", "Nine ships are in the bay.",
+                 "This is an important thought, and the app ends in the middle of it, before I am done.", "The first half of this is heard, and then the sound goes away for a moment.",
+                 "This is written in a window that fills the screen.", "A click ends this one.", "The cat sleeps on the chair all day.", "Somebody is called away now."] { _ = voice(text) }
     startApp()
     until(300) { barWords() == "" }
     wait(3)
