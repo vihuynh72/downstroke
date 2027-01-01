@@ -74,7 +74,7 @@ extension Settings.Mac {
 
     @Test func aMicrophoneIsChosenOnAPageOfItsOwn() throws {
         mac.microphones = { [InputDevice(id: 1, uid: "air", name: "MacBook Air Microphone"), InputDevice(id: 2, uid: "desk", name: "Studio Display Microphone")] }
-        func press(_ keys: PanelModel.Key...) { keys.forEach(settings.press) }
+        func press(_ keys: PanelModel.Key...) { keys.forEach { _ = settings.press($0) } }
         settings.go(to: .all)
         #expect(try line("Microphone").value == "Automatic")
         press(.down, .down, .take)

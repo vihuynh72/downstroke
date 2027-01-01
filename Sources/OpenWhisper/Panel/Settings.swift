@@ -6,10 +6,10 @@ import ServiceManagement
 /// The settings as the lines of a page. What stands there and how it looks are apart.
 @MainActor @Observable
 final class Settings {
-    enum Page { case all, microphones }
+    enum Page { case all, microphones, names }
 
     struct Line {
-        enum End: Equatable { case none, page, isOn(Bool) }
+        enum End: Equatable { case none, page(Page), isOn(Bool) }
         let icon: String, name: String
         var value = "", end = End.none
         /// From 0 to 1, while it is at work.
@@ -53,6 +53,8 @@ final class Settings {
     /// The person goes on in another app.
     @ObservationIgnored var onLeave = {}
     @ObservationIgnored var announce: (String) -> Void = { _ in }
+    /// What stands on the page with the names.
+    let names: Names
     private let archive: Archive
     private let folder: URL
     private let defaults: UserDefaults
@@ -62,23 +64,37 @@ final class Settings {
 
     init(archive: Archive, folder: URL = Archive.standardFolder, defaults: UserDefaults = .standard, mac: Mac = Mac()) {
         (self.archive, self.folder, self.defaults, self.mac) = (archive, folder, defaults, mac)
+        names = Names(words: Words(file: folder.appending(path: "words.txt")))
+        names.onTrouble = { [weak self] in self?.onTrouble($0) }
+        names.announce = { [weak self] in self?.announce($0) }
     }
 
     // MARK: - Pages
 
-    var title: String { page == .microphones ? "Microphone" : "Settings" }
+    var title: String {
+        switch page {
+        case .microphones: "Microphone"
+        case .names: "Names"
+        case .all, nil: "Settings"
+        }
+    }
+
+    /// The file that the page shows, for somebody who would rather change it in an editor.
+    var file: URL? { page == .names ? names.file : nil }
 
     func go(to page: Page?) {
+        // What was taken away there is gone for good now.
+        names.bin.empty()
         let last = self.page
         self.page = page
         guard page != nil else { return }
         look()
         // On the line that one comes from, or on what counts now.
-        choice.take(lines.firstIndex { last == .microphones ? $0.end == .page : $0.icon == "checkmark" } ?? 0)
+        choice.take(lines.firstIndex { $0.icon == "checkmark" || last.map { .page($0) } == $0.end } ?? 0)
         Task { count = await archive.recent(.max).count }
     }
 
-    func back() { go(to: page == .microphones ? .all : nil) }
+    func back() { go(to: page == .all ? nil : .all) }
 
     /// The panel closes. What goes on here goes on.
     func end() {
@@ -90,20 +106,26 @@ final class Settings {
 
     func point(at line: Int) { choice.point(at: line) }
 
-    func press(_ key: PanelModel.Key) {
+    /// False for a key that belongs to what is being typed.
+    func press(_ key: PanelModel.Key, isHeld: Bool = false) -> Bool {
+        if page == .names, ![.leave, .file].contains(key) { return names.press(key, isHeld: isHeld) }
         switch key {
+        case _ where isHeld && !key.moves: return true
         case .up, .pageUp: choice.move(-1, through: Array(lines.indices))
         case .down, .pageDown: choice.move(1, through: Array(lines.indices))
         case .take, .open: line?.act()
         case .leave: back()
-        default: return
+        case .file: openFile()
+        default: return true
         }
-        if page != nil { line.map { announce("\($0.name), \($0.spoken)") } }
+        if page != nil, page != .names { line.map { announce("\($0.name), \($0.spoken)") } }
+        return true
     }
 
     private func look() {
         (isMuting, isOpening) = (defaults.object(forKey: Hush.setting) as? Bool ?? true, mac.opensAtLogin())
         (microphone, microphones) = (defaults.string(forKey: InputDevice.setting), mac.microphones())
+        names.begin()
     }
 
     // MARK: - What stands there
@@ -115,7 +137,8 @@ final class Settings {
         var lines = [
             Line(icon: "speaker.slash", name: "Mute other sound while you talk", end: .isOn(isMuting)) { self.set(!self.isMuting, Hush.setting) },
             Line(icon: "sunrise", name: "Open at login", end: .isOn(isOpening), act: openAtLogin),
-            Line(icon: "mic", name: "Microphone", value: microphones.first { $0.uid == microphone }?.name ?? "Automatic", end: .page) { self.go(to: .microphones) },
+            Line(icon: "mic", name: "Microphone", value: microphones.first { $0.uid == microphone }?.name ?? "Automatic", end: .page(.microphones)) { self.go(to: .microphones) },
+            Line(icon: "character.book.closed", name: "Names", value: names.count.formatted(), end: .page(.names)) { self.go(to: .names) },
         ]
         if let willow { lines.append(willow) }
         lines += [
@@ -156,6 +179,15 @@ final class Settings {
     private func show() {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         mac.show(folder)
+        onLeave()
+    }
+
+    func openFile() {
+        guard let file else { return }
+        names.bin.empty()
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !FileManager.default.fileExists(atPath: file.path) { try? Data().write(to: file) }
+        mac.show(file)
         onLeave()
     }
 
