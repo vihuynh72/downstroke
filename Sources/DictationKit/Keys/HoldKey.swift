@@ -23,7 +23,7 @@ public enum KeySign: Equatable, Sendable {
     case cancel
 }
 
-/// Decides what the talk key means: hold it and talk, or press it twice and talk with free hands. Times are in seconds.
+/// Decides what the talk key means: hold it and talk, or tap it twice and talk with free hands. Times are in seconds.
 public struct HoldKey: Sendable {
     /// Of all keys but the talk key, only going down counts.
     public enum Event: Sendable {
@@ -43,8 +43,8 @@ public struct HoldKey: Sendable {
 
     private enum State {
         case idle
-        /// `isKnown` once macOS has said that the key is down, too.
-        case held(since: TimeInterval, isKnown: Bool)
+        /// `isKnown` once macOS has said that the key is down, too. `isSecond` right after a tap.
+        case held(since: TimeInterval, isKnown: Bool, isSecond: Bool)
         /// It was pressed only for a moment, which means nothing without a second press.
         case tapped(at: TimeInterval)
         case handsFree
@@ -70,23 +70,24 @@ public struct HoldKey: Sendable {
         if case .tapped(let end) = state, time - end > Self.longestGap { return stop(.cancel) + take(event, at: time) }
         switch (event, state) {
         case (.press(let withControl), .idle):
-            state = .held(since: time, isKnown: false)
+            state = .held(since: time, isKnown: false, isSecond: false)
             mode = withControl ? .scribe : .dictate
             return [.begin(mode)]
+        // How long it lasts decides what it is.
         case (.press(let withControl), .tapped):
-            state = .handsFree
-            return [.lock] + (withControl ? take(.control, at: time) : [])
+            state = .held(since: time, isKnown: false, isSecond: true)
+            return withControl ? take(.control, at: time) : []
         case (.press, .handsFree):
             return stop(.finish)
-        case (.release, .held(let start, _)):
+        case (.release, .held(let start, _, let isSecond)):
             if time - start >= Self.shortestHold { return stop(.finish) }
-            state = .tapped(at: time)
-            return []
-        case (.look(isHeld: true), .held(let start, _)):
-            state = .held(since: start, isKnown: true)
+            state = isSecond ? .handsFree : .tapped(at: time)
+            return isSecond ? [.lock] : []
+        case (.look(isHeld: true), .held(let start, _, let isSecond)):
+            state = .held(since: start, isKnown: true, isSecond: isSecond)
             return []
         // The release got lost. macOS is only believed about a press that it has seen, because another app can make one up.
-        case (.look(isHeld: false), .held(_, isKnown: true)):
+        case (.look(isHeld: false), .held(_, isKnown: true, _)):
             return take(.release, at: time)
         case (.control, _) where isListening:
             controlTurnedItOn = mode == .dictate
@@ -97,7 +98,10 @@ public struct HoldKey: Sendable {
             controlTurnedItOn = false
             mode = .dictate
             return [.change(.dictate)]
-        case (.other, .held), (.other, .tapped), (.escape, _):
+        // At first it is a shortcut. Later it is a slip, which must not throw away what was said.
+        case (.other, .held(let start, _, _)):
+            return time - start < Self.shortestHold ? stop(.cancel) : []
+        case (.other, .tapped), (.escape, _):
             return stop(.cancel)
         case (.end(let sign), _) where isListening:
             return stop(sign)

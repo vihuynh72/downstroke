@@ -60,6 +60,7 @@ private final class Keyboard: @unchecked Sendable {
         keys.turn(kVK_Function, at: 0.1)
         keys.send(.keyDown, 179, at: 0.1)
         keys.turn(kVK_Function, fn, at: 0.3)
+        keys.turn(kVK_Function, at: 0.4)
         #expect(keys.signs == [.begin(.dictate), .lock])
         #expect(keys.watch.sincePress > .seconds(10))
     }
@@ -126,15 +127,15 @@ private final class Keyboard: @unchecked Sendable {
 
     @Test func aShortcutIsNoDictation() {
         keys.turn(kVK_Function, fn, at: 0)
-        keys.send(.keyDown, kVK_Home, fn, at: 0.5)
+        keys.send(.keyDown, kVK_Home, fn, at: 0.2)
         keys.turn(kVK_Function, at: 1)
         #expect(keys.signs == [.begin(.dictate), .cancel])
     }
 
     @Test func shiftAndAClickAreNoShortcut() {
         keys.turn(kVK_Function, fn, at: 0)
-        keys.turn(kVK_Shift, fn.union(.maskShift), at: 0.3)
-        keys.send(.leftMouseDown, at: 0.5)
+        keys.turn(kVK_Shift, fn.union(.maskShift), at: 0.1)
+        keys.send(.leftMouseDown, at: 0.2)
         keys.turn(kVK_Function, at: 1)
         #expect(keys.signs == plain)
     }
@@ -164,7 +165,7 @@ private final class Keyboard: @unchecked Sendable {
 
     @Test func itsOwnEventsAreNotThePersons() {
         keys.turn(kVK_Function, fn, at: 0)
-        keys.send(.keyDown, kVK_ANSI_V, .maskCommand, at: 0.5, mark: HandsMark.value)
+        keys.send(.keyDown, kVK_ANSI_V, .maskCommand, at: 0.1, mark: HandsMark.value)
         keys.turn(kVK_Function, at: 1)
         #expect(keys.signs == plain)
         #expect(keys.watch.sincePress > .seconds(10))
