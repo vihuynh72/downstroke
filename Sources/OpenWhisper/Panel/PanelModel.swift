@@ -67,7 +67,9 @@ final class PanelModel {
 
     init(archive: Archive, settings: Settings, pasteboard: NSPasteboard = .general) {
         (self.archive, self.settings, self.pasteboard) = (archive, settings, pasteboard)
+        settings.onChange = { [weak self] in self?.look() }
         settings.onTrouble = { [weak self] in self?.complain($0) }
+        settings.onLeave = { [weak self] in self?.onLeave() }
         settings.announce = { [weak self] in self?.announce($0) }
     }
 
@@ -81,7 +83,7 @@ final class PanelModel {
     /// It closes. What was corrected or deleted last counts from now on, and trouble has been seen.
     func end() {
         trouble = nil
-        settings.go(to: nil)
+        settings.end()
         close()
         remove()
     }
@@ -170,7 +172,7 @@ final class PanelModel {
         case .down: move(1)
         case .pageUp: turn(-1)
         case .pageDown: turn(1)
-        case .take: row.map(copy)
+        case .take: if let row { copy(row) } else if hasNothing { settings.willow?.act() }
         case .open: row.map(open)
         case .leave: onLeave()
         case .play: row.map(play)
@@ -180,6 +182,9 @@ final class PanelModel {
         case .settings: break
         }
     }
+
+    /// Nobody has dictated anything yet.
+    var hasNothing: Bool { rows?.isEmpty == true && words.isEmpty }
 
     func toggleSettings() {
         close()

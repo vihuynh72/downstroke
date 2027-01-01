@@ -7,7 +7,8 @@ import Testing
     private let folder = URL.temporaryDirectory.appending(path: "panel-\(UUID().uuidString)")
     private let pasteboard = NSPasteboard.withUniqueName()
     private lazy var archive = Archive(folder: folder)
-    private lazy var panel = PanelModel(archive: archive, settings: Settings(defaults: Memory(), mac: .empty), pasteboard: pasteboard)
+    private var mac = Settings.Mac.empty
+    private lazy var panel = PanelModel(archive: archive, settings: Settings(archive: archive, folder: folder, defaults: Memory(), mac: mac), pasteboard: pasteboard)
     private var heard: [String] = []
 
     deinit {
@@ -20,7 +21,8 @@ import Testing
         let month = folder.appending(path: "texts/2001-01.jsonl")
         try FileManager.default.createDirectory(at: month.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(texts.enumerated().map { i, text in try JSONEncoder().encode(said(text, at: i)) + [10] }.joined()).write(to: month)
-        panel.announce = { [unowned self] in heard.append($0) }
+        // A timer or a search can still say something when the test is over.
+        panel.announce = { [weak self] in self?.heard.append($0) }
         panel.begin()
         await panel.settle()
     }
@@ -244,6 +246,19 @@ import Testing
         _ = panel.press(.settings)
         panel.end()
         #expect(panel.settings.page == nil)
+    }
+
+    @Test func anEmptyPanelBeginsWithWhatWasDictatedElsewhere() async throws {
+        mac.willow = folder.appending(path: "willow")
+        let transcripts = mac.willow.appending(path: "Transcripts")
+        try FileManager.default.createDirectory(at: transcripts, withIntermediateDirectories: true)
+        try Data(#"{"text":"from before","date":800000000}"#.utf8).write(to: transcripts.appending(path: "\(UUID()).json"))
+        try await open([])
+        #expect(panel.hasNothing)
+        _ = panel.press(.take)
+        await panel.settings.work?.value
+        await panel.settle()
+        #expect(texts == ["from before"] && chosen == "from before" && pasteboard.string(forType: .string) == nil)
     }
 
     /// What another start of the app would find.

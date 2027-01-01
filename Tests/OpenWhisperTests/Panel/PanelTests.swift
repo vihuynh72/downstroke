@@ -43,7 +43,7 @@ import Testing
     }
 
     @Test func theCursorIsInTheFieldFromTheStart() async throws {
-        let archive = Archive(folder: .temporaryDirectory.appending(path: "panel-nothing")), panel = PanelModel(archive: archive, settings: Settings(mac: .empty))
+        let archive = Archive(folder: .temporaryDirectory.appending(path: "panel-nothing")), panel = PanelModel(archive: archive, settings: Settings(archive: archive, mac: .empty))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: PanelView.size), styleMask: .borderless, backing: .buffered, defer: true)
         window.contentView = NSHostingView(rootView: PanelView(panel: panel))
         for _ in 0..<100 where !(window.firstResponder is NSTextView) {

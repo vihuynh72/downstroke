@@ -9,6 +9,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(settings.lines.enumerated()), id: \.offset) { i, line in
+                        if line.isApart { Ink.raised.frame(height: 1).padding(.horizontal, 12).padding(.vertical, 8) }
                         LineView(line: line, isChosen: settings.chosen == i).onHover { if $0 { settings.chosen = i } }
                     }
                 }
@@ -41,10 +42,22 @@ struct LineView: View {
             .font(Ink.text)
             .padding(.horizontal, 12).frame(height: RowView.height)
             .background(isChosen ? Ink.raised : .clear, in: .rect(cornerRadius: PanelView.corner - PanelView.inset))
+            .overlay(alignment: .bottom) { if let way = line.way { progress(way) } }
             .contentShape(.rect)
         }
         .buttonStyle(.plain).focusable(false)
         .accessibilityLabel(line.name).accessibilityValue(line.spoken)
+    }
+
+    /// A line that is being written, as in the bar.
+    private func progress(_ way: Double) -> some View {
+        Canvas { canvas, size in
+            let x = way * (size.width - 2)
+            canvas.fill(Path(CGRect(x: 0, y: size.height - 2, width: size.width, height: 2)), with: .color(Ink.hairline))
+            canvas.fill(Path(CGRect(x: 0, y: size.height - 2, width: x, height: 2)), with: .color(Ink.muted))
+            canvas.fill(Path(CGRect(x: x, y: 0, width: 2, height: size.height)), with: .color(Ink.ink))
+        }
+        .frame(height: 8).padding(.leading, 44).padding(.trailing, 12).padding(.bottom, 4)
     }
 }
 
