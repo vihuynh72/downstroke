@@ -1,4 +1,8 @@
+#if canImport(AppKit)
 import AppKit
+#else
+import UIKit
+#endif
 import NaturalLanguage
 
 /// Makes a text look as if it had been typed where the cursor is.
@@ -30,13 +34,19 @@ public enum Fit {
     /// These stand right behind a word.
     private static let closing = ",.;:!?)]}”’…%"
 
-    /// Whether the dictionary of macOS has a word as it is written. "Colour" is one as well.
+    /// Whether the dictionary of the system has a word as it is written. "Colour" is one as well.
+#if canImport(AppKit)
     public static func isKnown(_ word: String) -> Bool {
         languages.contains { NSSpellChecker.shared.checkSpelling(of: word, startingAt: 0, language: $0, wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound }
     }
 
     /// In a language that is not there every word would be right.
     private static let languages = ["en"] + NSSpellChecker.shared.availableLanguages.filter { $0 == "en_GB" }
+#else
+    public static func isKnown(_ word: String) -> Bool {
+        ["en_US", "en_GB"].contains { UITextChecker().rangeOfMisspelledWord(in: word, range: NSRange(location: 0, length: word.utf16.count), startingAt: 0, wrap: false, language: $0).location == NSNotFound }
+    }
+#endif
 
     /// Whether the next word belongs right behind this, as after a bracket or "@".
     private static func opens(_ line: Substring) -> Bool {
