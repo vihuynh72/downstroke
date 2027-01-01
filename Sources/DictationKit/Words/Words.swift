@@ -5,7 +5,7 @@ import Foundation
 public struct Words: Sendable {
     public var file: URL
 
-    public init(file: URL = .applicationSupportDirectory.appending(path: "openwhisper/words.txt")) { self.file = file }
+    public init(file: URL = .applicationSupportDirectory.appending(path: "Downstroke/words.txt")) { self.file = file }
 
     /// Without the wrong spellings.
     public var all: [String] { (lines ?? []).compactMap { Self.parsed($0)?.name } }

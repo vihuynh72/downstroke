@@ -3,14 +3,14 @@ import AVFoundation
 /// Everything that was dictated, on this Mac, until the person deletes it. The texts are one file a month with
 /// one dictation on each line, the sound is one file each.
 public actor Archive {
-    public static let standardFolder = URL.applicationSupportDirectory.appending(path: "openwhisper")
+    public static let standardFolder = URL.applicationSupportDirectory.appending(path: "Downstroke")
 
     let folder: URL
     /// Nil until the texts are first asked for. A new dictation does not have to wait for the old ones.
     var entries: [Entry]?
     private var inOrder = true
     /// Sound is written and removed here, one thing after the other, so a deleted one cannot come back.
-    private let sounds = DispatchQueue(label: "openwhisper.archive.sounds", qos: .utility)
+    private let sounds = DispatchQueue(label: "downstroke.archive.sounds", qos: .utility)
 
     struct Entry {
         var dictation: Dictation

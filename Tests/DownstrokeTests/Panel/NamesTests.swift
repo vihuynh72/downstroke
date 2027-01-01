@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import Testing
 @testable import DictationKit
-@testable import OpenWhisper
+@testable import Downstroke
 
 @MainActor @Suite final class NamesTests {
     private let folder = URL.temporaryDirectory.appending(path: "names-\(UUID().uuidString)")

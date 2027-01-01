@@ -2,7 +2,7 @@ import AppKit
 import DictationKit
 import Foundation
 import Testing
-@testable import OpenWhisper
+@testable import Downstroke
 
 @MainActor @Suite struct BarTests {
     private func line(_ levels: [Double]) -> VoiceLine {
