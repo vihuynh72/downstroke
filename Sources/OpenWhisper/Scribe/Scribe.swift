@@ -7,6 +7,10 @@ final class Scribe {
     private let claude: any DriverSource
     private let patience: Duration
     private let small: @Sendable (ScribeJob) async -> ScribeAnswer?
+    /// The last question, its answer and when that came.
+    private var answered: (question: String, answer: String, time: ContinuousClock.Instant)?
+    /// How long somebody can still mean the last text or the last answer, when they say "shorter".
+    private static let moment = Duration.seconds(300)
 
     /// `patience` is how long Claude may take for the first word, and from one piece of the text to the next. After that `small` writes.
     init(claude: any DriverSource = ClaudePlan(model: "claude-sonnet-5-6", effort: "low", system: ScribeJob.rules,
@@ -18,7 +22,20 @@ final class Scribe {
     /// Gets ready. Best called as soon as the key goes down, and harmless when it already is.
     func warmUp() { Task { await claude.warmUp() } }
 
-    /// Cancel its task to throw the order away.
+    /// Makes a text of what was said. `job` is what stood there, and `last` what was written there before. Cancel its task to throw the
+    /// order away.
+    func run(_ said: String, with job: ScribeJob, last: (text: String, age: Duration)?) async throws -> ScribeAnswer {
+        var job = job
+        job.said = said
+        let age = min(last?.age ?? Self.moment, Self.moment)
+        if let last, age < Self.moment { job.last = last.text }
+        // Whoever has written something since then no longer thinks about the answer.
+        if let answered, answered.time.duration(to: .now) < age { job.answered = (answered.question, answered.answer) }
+        let answer = try await run(job)
+        answered = answer.kind == .answer ? (said, answer.text, .now) : nil
+        return answer
+    }
+
     func run(_ job: ScribeJob) async throws -> ScribeAnswer {
         do {
             guard let answer = ScribeAnswer(try await text(for: job), to: job) else { throw DriverError.failed("Claude wrote nothing. Try again.") }

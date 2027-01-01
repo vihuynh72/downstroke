@@ -66,6 +66,14 @@ private final class Part: TextNode {
         #expect(text == (["a button"] + (40...70).map { "line \($0)" }).joined(separator: "\n"))
     }
 
+    /// Somebody can go to another window of the app right after they have talked, and then the cursor is there.
+    @Test func aCursorInAnotherWindowDoesNotCount() {
+        let field = Part.line("", y: 300, role: "AXTextArea"), other = Part("AXWindow", screen, [Part.line("a secret", y: 280), field]), window = page()
+        let app = Part("AXApplication", screen, [window, other])
+        #expect(read(window, cursor: field, atMost: 200) == read(window, atMost: 200))
+        #expect(OpenText.way(to: field, in: window, until: .now + .seconds(30)) == nil && OpenText.way(to: field, in: app, until: .now + .seconds(30))?.map(\.index) == [1, 1])
+    }
+
     @Test func aSentenceWithALinkStaysOneSentence() {
         let link = Part("AXLink", CGRect(x: 90, y: 0, width: 60, height: 20), [Part.line("the guide", x: 90, y: 0, width: 60)])
         // What follows the link begins behind it and goes on in the next line, so its frame holds both lines.

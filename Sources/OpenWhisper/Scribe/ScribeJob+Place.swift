@@ -2,15 +2,15 @@ import DictationKit
 import Foundation
 
 extension ScribeJob {
-    /// What somebody said, with everything that can be read where they said it. `last` is what was written there a moment ago.
-    init(_ said: String, at place: Place, last: String) async {
+    /// Everything that can be read where somebody talks. What they say comes in later.
+    init(at place: Place) async {
         let kind = PlaceKind(place)
         // Other apps answer when they like, so nobody waits for them on the main thread.
         let (open, marked) = await Task.detached {
             (OpenText.read(place, isChat: kind == .chat), place.field == .noField ? OpenText.selection(in: place) : "")
         }.value
-        self.init(said: said, app: place.app, window: place.window, kind: kind.rawValue,
-                  canWrite: place.field != .noField, selection: marked, open: open, last: last, facts: Self.knownFacts)
+        self.init(said: "", app: place.app, window: place.window, kind: kind.rawValue,
+                  canWrite: place.field != .noField, selection: marked, open: open, facts: Self.knownFacts)
         if case .text(let before, let selection, let after) = place.field { (self.before, self.selection, self.after) = (before ?? "", selection, after ?? "") }
     }
 

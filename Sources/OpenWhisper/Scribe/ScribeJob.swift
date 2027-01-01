@@ -18,6 +18,8 @@ struct ScribeJob: Sendable {
     var open = ""
     /// What was written there last, if that was a moment ago.
     var last = ""
+    /// What they have asked a moment ago, and the answer to it. Nil when something was written since.
+    var answered: (question: String, answer: String)?
     /// What is known about the person, their people and their projects.
     var facts = ""
     /// How they write in this kind of place: rules, and a few examples.
@@ -39,7 +41,8 @@ struct ScribeJob: Sendable {
         let parts: [(name: String, text: Substring)] = [
             ("facts", facts.prefix(5_000)), ("style", style.prefix(5_000)),
             ("place", "\(app)\n\(window)\n\(kind)\(canWrite ? "" : ". They can only read here.")"),
-            ("open", open.prefix(8_000)), ("last", last[...]), ("before", before.suffix(3_000)), ("after", after.prefix(1_000)),
+            ("open", open.prefix(8_000)), ("last", last[...]), ("answered", answered.map { "They: \($0.question)\nYou: \($0.answer)" } ?? ""),
+            ("before", before.suffix(3_000)), ("after", after.prefix(1_000)),
             (isCut ? "beginning of a selection that is too long to be replaced" : "selection", selection.prefix(Self.longestSelection)),
             ("said", said[...]),
         ]
