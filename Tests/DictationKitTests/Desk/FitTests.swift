@@ -6,8 +6,8 @@ import Testing
     /// The dictionary of macOS is a program of its own, and on a busy machine it does not always answer.
     private static let names: Set = ["paradev", "kim", "monday", "notion"]
 
-    private func fitted(_ text: String, _ before: String?, _ after: String? = "") -> String {
-        Fit.fitted(text, before: before, after: after) { !Self.names.contains($0) }
+    private func fitted(_ text: String, _ before: String?, _ after: String? = "", isOneLine: Bool = false) -> String {
+        Fit.fitted(text, before: before, after: after, isOneLine: isOneLine) { !Self.names.contains($0) }
     }
 
     @Test(arguments: [
@@ -50,6 +50,15 @@ import Testing
         ("It rained. ", "We were wet.", "We went home.", "We were wet. "), ("I think ", "The plan?", " is good", "the plan?"), ("I think ", "And so on...", " is good", "and so on..."),
         ("I think ", "The plan.", "  \nNext line", "the plan."), ("", "Hello.", "\nNext line", "Hello."),
     ]) func leavesTheFullStopOutWhenTheLineGoesOn(before: String, text: String, after: String, written: String) { #expect(fitted(text, before, after) == written) }
+
+    /// "Invoice." finds nothing.
+    @Test(arguments: [
+        ("", "Invoice.", "", "Invoice"), ("Invoices of ", "Kim.", "", "Kim"), ("", "The budget, and Kim.", "", "The budget, and Kim"), ("", "Invoice.", nil, "Invoice"),
+        ("", "Really?", "", "Really?"), ("", "And so on...", "", "And so on..."), ("", "It rains. We go.", "", "It rains. We go."), ("It rains. ", "We go.", "", "We go."),
+        ("", "He said \"Hi.\" And left.", "", "He said \"Hi.\" And left."), ("", "We were wet.", " We went home.", "We were wet."),
+    ] as [(String, String, String?, String)]) func oneSentenceHasNoFullStopInAFieldOfOneLine(before: String, text: String, after: String?, written: String) {
+        #expect(fitted(text, before, after, isOneLine: true) == written)
+    }
 
     @Test(arguments: ["Fix the bug.", "", " a b", "\n", ", and so on"]) func changesNothingWhenTheAppSaysNothing(text: String) { #expect(fitted(text, nil, nil) == text) }
 

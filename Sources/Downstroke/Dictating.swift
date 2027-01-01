@@ -30,7 +30,11 @@ final class Dictating {
             },
             fitted: { text, place in
                 guard case .text(let before, _, let after) = place.field else { return text }
-                return Fit.fitted(text, before: before, after: after, last: PlaceKind(place) == .chat ? last : nil) { !names.stand(atTheStartOf: text) && Fit.isKnown($0) }
+                // How a message ends is a habit of the person, and `tidied` has seen to that.
+                let isChat = PlaceKind(place) == .chat
+                return Fit.fitted(text, before: before, after: after, isOneLine: place.isOneLine && !isChat, last: isChat ? last : nil) {
+                    !names.stand(atTheStartOf: text) && Fit.isKnown($0)
+                }
             },
             write: { text, place, isBehindSelection in try await desk.insert(text, at: place, behindSelection: isBehindSelection, sincePress: sincePress()) },
             written: { [learner] in
@@ -48,10 +52,8 @@ final class Dictating {
                     return SoundAlikes.names(in: OpenText.read(place, isChat: PlaceKind(place) == .chat))
                 }
             },
-            scribe: { said, place in
-                let last = await desk.lastText(sincePress: sincePress())
-                return try await scribe.run(ScribeJob(said, at: place, last: last.map { $0.age < .seconds(300) ? $0.text : "" } ?? ""))
-            }))
+            look: { place in await ScribeJob(at: place) },
+            scribe: { said, job in try await scribe.run(said, with: job, last: await desk.lastText(sincePress: sincePress())) }))
         let keys = KeyWatch { sign in DispatchQueue.main.async { session.take(sign) } }
         (watch, self.watch, self.session, self.bar) = (keys, keys, session, bar)
         session.end = keys.end

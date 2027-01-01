@@ -27,8 +27,9 @@ final class Session {
         var rewrite: (String, Place) async throws -> Void = { _, _ in }
         /// Gets ready what will make a text of it, while the person talks.
         var warmUp: (Mode) -> Void = { _ in }
-        /// Lets Scribe make a text of what was asked for.
-        var scribe: (String, Place) async throws -> ScribeAnswer = { said, _ in ScribeAnswer(kind: .write, text: said) }
+        /// Reads for Scribe what stands where the person talks, and lets it make a text of what was asked for there.
+        var look: (Place) async -> ScribeJob = { _ in ScribeJob(said: "") }
+        var scribe: (String, ScribeJob) async throws -> ScribeAnswer = { said, _ in ScribeAnswer(kind: .write, text: said) }
     }
 
     /// What somebody is saying right now.
@@ -125,10 +126,11 @@ final class Session {
         wanted[talk.id] = talk.mode
         // The person can turn to another window while the last words are read.
         let place = Task { await parts.place() }, earlier = work
+        let job = talk.mode == .scribe ? Task { await parts.look(place.value) } : nil
         work = Task {
             let heard = await hear(talk)
             await earlier?.value
-            await write(heard, of: talk, at: place.value)
+            await write(heard, of: talk, at: place.value, job)
             wanted[talk.id] = nil
             show()
         }
@@ -174,7 +176,7 @@ final class Session {
         return heard
     }
 
-    private func write(_ heard: Heard, of talk: Talk, at place: Place) async {
+    private func write(_ heard: Heard, of talk: Talk, at place: Place, _ job: Task<ScribeJob, Never>? = nil) async {
         if let problem = heard.problem { tell(problem, sign: "exclamationmark") }
         // Sound that could not be read is kept too, when it is more than a slip.
         guard !heard.text.isEmpty || heard.problem != nil && heard.seconds > shortest else { return }
@@ -190,7 +192,7 @@ final class Session {
         // What was thrown away stays as it was said.
         guard !heard.text.isEmpty, wanted[talk.id] != nil else { return }
         do {
-            talk.mode == .scribe ? try await scribe(heard.text, of: talk, at: place) : try await dictate(heard.text, of: talk, at: place)
+            if let job { try await scribe(heard.text, of: talk, at: place, job.value) } else { try await dictate(heard.text, of: talk, at: place) }
         } catch is CancellationError {
         } catch { tell(error) }
     }
@@ -204,8 +206,8 @@ final class Session {
         parts.written(text)
     }
 
-    private func scribe(_ said: String, of talk: Talk, at place: Place) async throws {
-        let work = Task { try await parts.scribe(said, place) }
+    private func scribe(_ said: String, of talk: Talk, at place: Place, _ job: ScribeJob) async throws {
+        let work = Task { try await parts.scribe(said, job) }
         scribing = work
         defer { scribing = nil }
         let answer = try await work.value

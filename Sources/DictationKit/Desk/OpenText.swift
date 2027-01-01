@@ -14,13 +14,17 @@ public enum OpenText {
     }
 
     /// What is selected, also where nobody can write, such as on a page or in a terminal. Empty when nothing is, or the app does not say.
-    public static func selection(in place: Place) -> String { focus(of: place)?.selection ?? "" }
+    public static func selection(in place: Place) -> String {
+        guard let window = place.home?.node, let focus = focus(of: place),
+              way(to: focus, in: ScreenNode(element: window), until: .now + .milliseconds(100)) != nil else { return "" }
+        return focus.selection ?? ""
+    }
 
-    /// What has the keyboard in the app of a place. Nil when nobody may read it.
+    /// What had the keyboard in that place or, where the app did not name it, has it now. Nil when nobody may read it.
     private static func focus(of place: Place) -> ScreenNode? {
         var pid: pid_t = 0
         guard place.field != .password, let window = place.home?.node, AXUIElementGetPid(window, &pid) == .success else { return nil }
-        let focus = ScreenNode(element: AXUIElementCreateApplication(pid)).node(kAXFocusedUIElementAttribute)
+        let focus = place.element.map { ScreenNode(element: $0.node) } ?? ScreenNode(element: AXUIElementCreateApplication(pid)).node(kAXFocusedUIElementAttribute)
         return focus?.look() == nil ? nil : focus
     }
 
@@ -29,6 +33,20 @@ public enum OpenText {
         walk.read(window, cursor: cursor)
         return text(of: walk.pieces, isChat: isChat)
     }
+
+    /// From the window down to something that stands in it. Nil when that is in another window, to which the person has gone meanwhile.
+    static func way<Node: TextNode>(to node: Node, in window: Node, until end: ContinuousClock.Instant) -> [Step<Node>]? {
+        var way: [Step<Node>] = [], node = node
+        while node != window {
+            guard .now < end, let parent = node.parent, let look = parent.look() else { return nil }
+            way.append(Step(index: look.children.firstIndex(of: node) ?? look.children.count, role: look.role, frame: look.frame, all: look.children))
+            node = parent
+        }
+        return way.reversed()
+    }
+
+    /// A part of a window, all that lies in it, and the number of the one that is meant.
+    struct Step<Node> { let index: Int, role: String, frame: CGRect, all: [Node] }
 
     /// Something that is written in one place.
     struct Piece {
@@ -113,26 +131,24 @@ private struct Walk<Node: TextNode> {
     /// view, and then the rest. Without a cursor it takes the view from the top, and goes on where that ends.
     mutating func read(_ window: Node, cursor: Node?) {
         guard let whole = window.look() else { return }
-        if cursor == nil { take(window, [], of: Part(view: whole.frame)) }
-        guard let start = cursor ?? last else { return }
-        var way: [(index: Int, parent: (role: String, frame: CGRect, children: [Node]))] = [], node = start
-        // Above the windows of an app there are its menus.
-        while node != window, .now < end, let parent = node.parent, let look = parent.look(), look.role != "AXApplication" {
-            way.append((look.children.firstIndex(of: node) ?? look.children.count, look))
-            node = parent
+        var start = cursor, way = cursor.flatMap { OpenText.way(to: $0, in: window, until: end) }
+        let hasCursor = way != nil
+        if !hasCursor {
+            take(window, [], of: Part(view: whole.frame))
+            (start, way) = (last, last.flatMap { OpenText.way(to: $0, in: window, until: end) })
         }
-        way.reverse()
-        for view in cursor == nil ? [nil] : [whole.frame, nil] {
+        guard let start, let way else { return }
+        for view in hasCursor ? [whole.frame, nil] : [nil] {
             // The parts around the cursor, from the window down to where it stands.
             var parts = [Part(view: view)]
-            for step in way { parts.append(parts.last!.inside(step.parent.role, step.parent.frame)) }
+            for step in way { parts.append(parts.last!.inside(step.role, step.frame)) }
             take(start, way.map(\.index), of: parts.last!)
             for (level, step) in way.enumerated().reversed() {
-                let path = way[..<level].map(\.index), all = step.parent.children
+                let path = way[..<level].map(\.index)
                 // Whoever writes answers what stands above. Whoever reads goes on below.
-                for isBackwards in cursor == nil ? [false, true] : [true, false] {
-                    let beside = isBackwards ? all.indices.prefix(step.index).reversed() : Array(all.indices.dropFirst(step.index + 1))
-                    for i in beside { take(all[i], path + [i], of: parts[level + 1], isBackwards: isBackwards) }
+                for isBackwards in hasCursor ? [true, false] : [false, true] {
+                    let beside = isBackwards ? step.all.indices.prefix(step.index).reversed() : Array(step.all.indices.dropFirst(step.index + 1))
+                    for i in beside { take(step.all[i], path + [i], of: parts[level + 1], isBackwards: isBackwards) }
                 }
             }
         }

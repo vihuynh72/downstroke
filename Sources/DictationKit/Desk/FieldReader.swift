@@ -94,8 +94,10 @@ final class FieldReader: Reader {
         // Not even the titles of the windows of a password manager are read. Any other app that was not chosen could make macOS ask.
         guard !Place.keepsPasswords(bundle), spot.reach == .everything else { return spot }
         if let window = element(node, kAXFocusedWindowAttribute) {
+            let v = values(of: window, [kAXTitleAttribute, kAXDocumentAttribute])
             spot.place.home = Place.Element(node: window)
-            spot.place.window = copy(window, kAXTitleAttribute) as? String ?? ""
+            // Browsers made from Chromium name the page here.
+            (spot.place.window, spot.place.page) = (v[0] as? String ?? "", Self.web(v[1]))
         }
         if let field = element(node, kAXFocusedUIElementAttribute) { read(field, of: app.processIdentifier, into: &spot) } else { wake(app.processIdentifier) }
         return spot
@@ -106,7 +108,10 @@ final class FieldReader: Reader {
         let v = values(of: field, [kAXRoleAttribute, kAXSubroleAttribute, "AXDOMClassList", "AXEditableAncestor"])
         guard let role = v[0] as? String else { return }
         let classes = v[2] as? [String], isEditable = v[3].map { CFGetTypeID($0) == AXUIElementGetTypeID() } == true
-        if classes != nil || role == "AXWebArea" { wake(pid) }
+        if classes != nil || role == "AXWebArea" {
+            wake(pid)
+            spot.place.page = spot.place.page ?? page(of: field)
+        }
         if let kind = Place.field(role: role, subrole: v[1] as? String, classes: classes, isEditable: isEditable) {
             // Some apps draw everything themselves, so that there is nothing in their window. And a browser that was asked only now
             // still says that its page has the keyboard.
@@ -116,9 +121,28 @@ final class FieldReader: Reader {
         }
         spot.field = Place.Element(node: field)
         spot.place.isTerminal = spot.place.isTerminal || Place.isTerminal("", classes: classes)
+        spot.place.isOneLine = [kAXTextFieldRole, kAXComboBoxRole].contains(role)
         // On the web a text that is only there to be read looks the same otherwise.
         spot.place.field = classes != nil && !canBeChanged(field) ? .noField
             : spot.place.isTerminal ? .text(before: nil, selection: "", after: nil) : around(field, &spot.caret)
+    }
+
+    /// The page that something stands on. One page can hold another, and then the one around it counts.
+    private func page(of field: AXUIElement) -> URL? {
+        var node = field, page: URL?
+        for _ in 0..<40 {
+            let v = values(of: node, [kAXRoleAttribute, kAXParentAttribute, kAXURLAttribute])
+            if v[0] as? String == "AXWebArea" { page = Self.web(v[2]) ?? page }
+            guard v[0] as? String != kAXWindowRole, let parent = v[1], CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+            node = parent as! AXUIElement
+        }
+        return page
+    }
+
+    /// Documents have an address too, and so have the pages that other apps are made of.
+    static func web(_ address: AnyObject?) -> URL? {
+        let url = address as? URL ?? (address as? String).flatMap { URL(string: $0) }
+        return ["http", "https"].contains(url?.scheme?.lowercased()) ? url : nil
     }
 
     /// Asks an app for its page. A browser takes about two seconds for that, and asking again would start them anew.
