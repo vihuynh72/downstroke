@@ -28,6 +28,14 @@ import Testing
         ("Dear Sam,\n", "We go.", "We go."), ("Milk and\n  ", "Tea", "Tea"), ("- ", "Milk", "Milk"), ("Milk\n2) ", "Tea", "Tea"), ("3. ", "Tea", "Tea"),
     ]) func goesOnSmallInTheMiddleOfASentence(before: String, text: String, written: String) { #expect(fitted(text, before) == written) }
 
+    @Test(arguments: [
+        ("I will be there at 5", "I will be there at 5", ". Save me a seat"), ("Hi Sam. See you", "See you", ". Save me a seat"),
+        // Typed by hand, or ended with a sign of its own.
+        ("Can you", "I will be there at 5", " save me a seat"), ("Are you there?", "Are you there?", " Save me a seat"), ("", "", "Save me a seat"),
+    ]) func aMessageThatGoesOnGetsItsFullStop(before: String, last: String, written: String) {
+        #expect(Fit.fitted("Save me a seat", before: before, after: "", last: last) { _ in true } == written)
+    }
+
     @Test(arguments: ["I think so.", "I'm here.", "I’ll go.", "API keys", "GitHub is down.", "B is better.", "Paradev is down.", "Monday works.", "Notion has it.", "iPhone or not", "50 of them"])
     func neverChangesNames(text: String) { #expect(fitted(text, "and ") == text) }
 
