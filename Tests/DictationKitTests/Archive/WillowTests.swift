@@ -23,7 +23,7 @@ struct WillowTests {
     @Test func completedOnesComeAlongOnceWithTheCorrectedTextAndTheSound() async throws {
         let first = UUID(), second = UUID(), elsewhere = scratch.folder.appending(path: "willow/Recordings/other.opus")
         try write("\(first).json", """
-            {"id":"\(first)","text":"ask clock","afterEdit":"ask Claude","beforeEdit":"ask clock","status":"completed",
+            {"id":"\(first)","text":"ask clock","afterEdit":"Notes from Monday. ask Claude","beforeEdit":"something else","status":"completed",
              "date":818000000,"recordingDuration":3.5,"audioURL":"\(elsewhere.absoluteString)",
              "appContext":{"application":{"name":"Notes","bundle_id":"com.apple.Notes"},"window":{"title":"A note"}}}
             """)
@@ -34,7 +34,7 @@ struct WillowTests {
         try write("cancelled.json", #"{"text":"no","status":"cancelled","date":818000000}"#)
         try write("empty.json", #"{"text":"","status":"completed","date":818000000}"#)
         try write("broken.json", #"{"text":"cut of"#)
-        try write("odd.json", #"{"text":"an odd name","appContext":{},"date":818000120}"#)
+        try write("odd.json", #"{"text":"an odd name","afterEdit":"groceries and more","appContext":{},"date":818000120}"#)
         try write("notes.txt", "not a transcript")
         let before = try contents()
 
@@ -58,5 +58,32 @@ struct WillowTests {
 
     @Test func aFolderThatIsNotThereIsAnError() async {
         await #expect(throws: (any Error).self) { try await Archive(folder: folder).bringAlong(from: willow) }
+    }
+
+    private let said = "please send the notes to clock before the meeting tomorrow"
+    private let right = "please send the notes to Claude before the meeting tomorrow."
+
+    @Test func aCorrectedWordIsTakenAloneOrOutOfTheWholeField() {
+        #expect(Archive.correction(of: said, in: right) == right)
+        #expect(Archive.correction(of: said, in: "Hi Sam,\n\nearlier text. \(right)\nAnd more that was typed.") == right)
+        #expect(Archive.correction(of: said, in: "What stood there before. \(right)") == right)
+        #expect(Archive.correction(of: "ask clock", in: "ask Claude") == "ask Claude")
+        let split = said.replacingOccurrences(of: "meeting", with: "meet up")
+        #expect(Archive.correction(of: said, in: split) == split)
+    }
+
+    @Test func wordsThatWereNotSaidNeverGetIn() {
+        // Nothing in common, and a field from before the dictation was put in.
+        #expect(Archive.correction(of: said, in: "a grocery list with eggs and milk") == nil)
+        #expect(Archive.correction(of: said, in: "Hi Sam, I hope the week is going well.") == nil)
+        // Deleted afterwards, with and without other words standing there.
+        #expect(Archive.correction(of: said, in: "please send the notes") == nil)
+        #expect(Archive.correction(of: said, in: "please send the notes to Sam and then go home") == nil)
+        #expect(Archive.correction(of: "ask clock", in: "please ask Bob today") == nil)
+        #expect(Archive.correction(of: "ask clock", in: "ask Claude Thanks") == nil)
+        // Typed into the middle of it.
+        #expect(Archive.correction(of: said, in: right.replacingOccurrences(of: "notes", with: "notes and slides")) == nil)
+        #expect(Archive.correction(of: "send the notes", in: "send the old notes") == nil)
+        #expect(Archive.correction(of: "clock", in: "Claude") == nil)
     }
 }
