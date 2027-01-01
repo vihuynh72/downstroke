@@ -3,12 +3,6 @@ import Carbon.HIToolbox
 import DictationKit
 import Synchronization
 
-/// Marks every event the app posts, so that it can tell its own events from the person's.
-enum HandsMark {
-    /// "DIVE" in ASCII, the same as in Clear Dive, so that neither app takes the keys of the other one for the person's.
-    static let value: Int64 = 0x4449_5645
-}
-
 /// Listens to the keyboard in every app and tells what the talk key asks for. It keeps no key from any app.
 /// The app has one for as long as it runs.
 final class KeyWatch: @unchecked Sendable {
