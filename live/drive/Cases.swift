@@ -6,6 +6,7 @@ let cases: [String: () -> Void] = [
     "facts": facts, "first": first, "start": start, "second": second, "middle": middle, "free": free, "escape": escape, "terminal": terminal, "chrome": chrome, "safari": safari,
     "long": long, "elsewhere": elsewhere, "again": again, "panel": panelCase, "scribe": scribe, "many": many, "few": few,
     "copying": copying, "ends": ends, "mute": mute, "sound": sound, "allow": allow, "code": code, "full": full,
+    "edge": edge, "firefox": firefox, "small": small, "manager": manager, "habits": habits, "willow": willow,
 ]
 
 // MARK: - What everything needs
@@ -59,6 +60,8 @@ func facts() {
     note("screens \(NSScreen.screens.map { "\($0.frame) \($0.visibleFrame) x\($0.backingScaleFactor)" })")
     note("in front \(front()), muted \(String(describing: isMuted())), Fn does \(shell("defaults read com.apple.HIToolbox AppleFnUsageType"))")
     note("keyboard \(shell("defaults read com.apple.HIToolbox AppleSelectedInputSources | tr -d '\\n'"))")
+    let list = "'/Library/Application Support/com.apple.TCC/TCC.db'"
+    note("lists \(shell("sudo ls -la ~/Library/Application\\ Support/com.apple.TCC; sudo sqlite3 \(list) \"select service || ' ' || client || ' ' || client_type || ' ' || auth_value from access where service like '%Micro%' or service like '%Paste%' or service like '%PostEvent%'\"").replacing("\n", with: " ; "))")
     picture("the whole screen")
 }
 

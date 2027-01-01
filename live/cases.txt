@@ -1,9 +1,10 @@
-facts start second middle free escape elsewhere again
-start long panel full mute
-start terminal
-start chrome
-start safari
+facts
+own start second middle again escape
+own start terminal panel
+start habits manager small
+start many
 start scribe
-start few copying
-start ends sound
+start code
+start willow
+start firefox
 allow

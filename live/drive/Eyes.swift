@@ -95,7 +95,8 @@ func startApp() {
         if shell("sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' \"select count(*) from access where client='\(itsName)' and auth_value=2\"") != "3" { giveRights() }
         run("/usr/bin/open", [theApp.path])
         until(20) { pid = NSRunningApplication.runningApplications(withBundleIdentifier: itsName).first?.processIdentifier ?? 0; return pid != 0 }
-        return note("macOS has opened the app as \(pid)")
+        note("macOS has opened the app as \(pid)")
+        return allowMicrophone(within: 8)
     }
     let new = Process(), log = out.appending(path: "app.log")
     if !FileManager.default.fileExists(atPath: log.path) { FileManager.default.createFile(atPath: log.path, contents: nil) }
@@ -109,13 +110,12 @@ func startApp() {
 
 /// What a person allows in System Settings, written into the lists of macOS.
 func giveRights() {
-    func allow(_ list: String, _ sudo: String, _ service: String) {
+    func allow(_ service: String) {
         let sql = "create temp table t as select * from access limit 1; update t set service='\(service)', client='\(itsName)', client_type=0, csreq=null, auth_value=2, auth_reason=3, indirect_object_identifier='UNUSED', indirect_object_code_identity=null; insert or replace into access select * from t;"
-        let said = shell("\(sudo) sqlite3 \"\(list)\" \"\(sql)\"")
+        let said = shell("sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' \"\(sql)\"")
         if !said.isEmpty { note("       \(service): \(said)") }
     }
-    for service in ["kTCCServiceAccessibility", "kTCCServicePostEvent", "kTCCServiceListenEvent"] { allow("/Library/Application Support/com.apple.TCC/TCC.db", "sudo", service) }
-    allow("$HOME/Library/Application Support/com.apple.TCC/TCC.db", "", "kTCCServiceMicrophone")
+    for service in ["kTCCServiceAccessibility", "kTCCServicePostEvent", "kTCCServiceListenEvent"] { allow(service) }
     shell("sudo killall tccd; sleep 1")
 }
 

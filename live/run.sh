@@ -4,7 +4,10 @@ cd "$(dirname "$0")/.." || exit 1
 export APP="$PWD/build/openwhisper.app"; OUT="$PWD/out"
 mkdir -p "$OUT"
 swiftc -swift-version 5 live/drive/*.swift -o drive 2>&1 | grep -E "error" ; [ -x drive ] || exit 1
-i=0; while read -r line; do i=$((i + 1)); echo "-------- $line"; OUT="$OUT/$i" ./drive $line < /dev/null; done < live/cases.txt
+i=0; while read -r line; do i=$((i + 1)); echo "-------- $line"
+  # Opened by macOS, the app needs permissions of its own.
+  case $line in own\ *) OWN=1 OUT="$OUT/$i" ./drive ${line#own } < /dev/null ;; *) OUT="$OUT/$i" ./drive $line < /dev/null ;; esac
+done < live/cases.txt
 grep -h "WRONG" "$OUT"/*/report.txt | sort | uniq -c | sort -rn | head -60
 cp -R ~/Library/Application\ Support/openwhisper/texts "$OUT/" 2>/dev/null
 cp ~/Library/Application\ Support/openwhisper/words.txt "$OUT/" 2>/dev/null

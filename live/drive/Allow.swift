@@ -45,6 +45,16 @@ private func questions() -> [(app: String, window: AXUIElement)] {
     }
 }
 
+/// macOS asks about the microphone once, and somebody presses Allow.
+func allowMicrophone(within seconds: Double) {
+    guard until(seconds, { !questions().isEmpty }) else { return }
+    wait(0.5)
+    for question in questions() {
+        note("       \(question.app) asks: \(words(in: question.window))")
+        if let button = all(kAXButtonRole, in: question.window).first(where: { ["Allow", "OK"].contains(ax($0, kAXTitleAttribute) as? String ?? "") }) { click(middle(frame(button))) }
+    }
+}
+
 func allow() {
     let account = shell("stat -f %Su /dev/console"), password = "Live-2027-key"
     note("       the account \(account): \(shell("sudo dscl . -passwd /Users/\(account) \(password); dscl . -authonly \(account) \(password) && echo the password is right; dscl . -read /Users/\(account) RealName").replacing("\n", with: " "))")
@@ -104,10 +114,7 @@ func allow() {
 
     note("   -- the question about the microphone")
     _ = follow(6) { _ in !questions().isEmpty }; wait(1); picture("the microphone")
-    for question in questions() {
-        note("       \(question.app) asks: \(words(in: question.window))")
-        if let button = all(kAXButtonRole, in: question.window).first(where: { ["Allow", "OK"].contains(ax($0, kAXTitleAttribute) as? String ?? "") }) { click(middle(frame(button))) }
-    }
+    allowMicrophone(within: 1)
     _ = follow(25) { $0.contains("see your texts") }; picture("ready")
     note("       in the lists now: \(rows().debugDescription)")
 
