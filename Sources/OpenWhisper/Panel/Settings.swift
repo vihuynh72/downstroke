@@ -34,10 +34,8 @@ final class Settings {
 
     /// Nil while the panel shows the texts.
     private(set) var page: Page?
-    /// The line that Return presses.
-    var chosen = 0
-    /// Another number whenever a key has chosen, because then the line has to come into view.
-    private(set) var steps = 0
+    /// The line that Return presses, by its number.
+    private(set) var choice = Choice<Int>()
     /// How many files of Willow Voice have been looked at, while its history is brought along.
     private var brought: (done: Int, total: Int)?
     /// What has become of it.
@@ -72,11 +70,11 @@ final class Settings {
 
     func go(to page: Page?) {
         let last = self.page
-        (self.page, chosen) = (page, 0)
+        self.page = page
         guard page != nil else { return }
         look()
         // On the line that one comes from, or on what counts now.
-        chosen = lines.firstIndex { last == .microphones ? $0.end == .page : $0.icon == "checkmark" } ?? 0
+        choice.take(lines.firstIndex { last == .microphones ? $0.end == .page : $0.icon == "checkmark" } ?? 0)
         Task { count = await archive.recent(.max).count }
     }
 
@@ -88,16 +86,19 @@ final class Settings {
         news = ""
     }
 
+    private var line: Line? { choice.id.flatMap { lines.indices.contains($0) ? lines[$0] : nil } }
+
+    func point(at line: Int) { choice.point(at: line) }
+
     func press(_ key: PanelModel.Key) {
         switch key {
-        case .up, .pageUp: chosen = max(chosen - 1, 0)
-        case .down, .pageDown: chosen = min(chosen + 1, lines.count - 1)
-        case .take, .open: lines[chosen].act()
+        case .up, .pageUp: choice.move(-1, through: Array(lines.indices))
+        case .down, .pageDown: choice.move(1, through: Array(lines.indices))
+        case .take, .open: line?.act()
         case .leave: back()
         default: return
         }
-        steps += 1
-        if page != nil { announce("\(lines[chosen].name), \(lines[chosen].spoken)") }
+        if page != nil { line.map { announce("\($0.name), \($0.spoken)") } }
     }
 
     private func look() {

@@ -3,7 +3,8 @@ import Foundation
 
 extension Archive {
     /// Takes over the history of Willow Voice from its folder, which is only read. Every dictation with a text comes along,
-    /// with its sound and, where it can be told apart, the text as it was corrected. What is here already is not added again.
+    /// with its sound and, where it can be told apart, the text as it was corrected. What is here already is not added again,
+    /// and what was deleted here stays deleted.
     /// Returns how many were added. `progress` hears how many of the files have been looked at.
     @discardableResult
     public func bringAlong(from willow: URL, progress: @Sendable (_ done: Int, _ total: Int) -> Void = { _, _ in }) async throws -> Int {
@@ -11,6 +12,7 @@ extension Archive {
         let transcripts = try files.contentsOfDirectory(at: willow.appending(path: "Transcripts"), includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
         var here = Set(loaded().map(\.dictation.id))
+        let deleted = Set(try deleted())
         var added = 0
         for (done, file) in transcripts.enumerated() {
             defer { progress(done + 1, transcripts.count) }
@@ -22,6 +24,7 @@ extension Archive {
             let text = old.afterEdit.flatMap { Self.correction(of: said, in: $0) } ?? said
             let name = file.deletingPathExtension().lastPathComponent
             let id = UUID(uuidString: old.id ?? name) ?? Self.id(for: name)
+            guard !deleted.contains(id) else { continue }
             let date = old.date.map(Date.init(timeIntervalSinceReferenceDate:))
                 ?? (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .now
 
@@ -35,8 +38,7 @@ extension Archive {
             }
             guard here.insert(id).inserted else { continue }
             try add(Dictation(id: id, date: date, seconds: old.recordingDuration ?? 0, heard: said, text: text,
-                              app: old.appContext?.application?.name ?? "", bundle: old.appContext?.application?.bundle_id ?? "",
-                              window: old.appContext?.window?.title ?? ""))
+                              app: old.appContext?.application?.name ?? "", bundle: old.appContext?.application?.bundle_id ?? ""))
             added += 1
         }
         return added
@@ -103,9 +105,7 @@ extension Archive {
 private struct Willow: Decodable {
     struct Context: Decodable {
         struct Application: Decodable { var name, bundle_id: String? }
-        struct Window: Decodable { var title: String? }
         var application: Application?
-        var window: Window?
     }
     var id, text, audioURL, status, afterEdit: String?
     var recordingDuration, date: Double?

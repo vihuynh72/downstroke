@@ -23,12 +23,17 @@ public struct Place: Sendable {
     public var field: Field
     /// The window and the field itself. Nil where the app does not say.
     var home: Element?, element: Element?
+    /// The cursor or what is selected, as the field counts its letters.
+    var caret: Range<Int>?
     /// When the keyboard was there.
     var time = ContinuousClock.now
 
     public init(app: String = "", bundle: String = "", window: String = "", isTerminal: Bool = false, field: Field = .unknown) {
         (self.app, self.bundle, self.window, self.isTerminal, self.field) = (app, bundle, window, isTerminal, field)
     }
+
+    /// The words that are selected.
+    public var selection: String { if case .text(_, let selection, _) = field { selection } else { "" } }
 
     /// Whether this is in another app or another window. Where nobody knows the window, only the app counts.
     func isElsewhere(than other: Place) -> Bool { bundle != other.bundle || home != nil && other.home != nil && home != other.home }

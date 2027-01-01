@@ -32,7 +32,7 @@ import Testing
     }
 
     private var texts: [String] { panel.rows?.map(\.text) ?? [] }
-    private var chosen: String? { panel.rows?.first { $0.id == panel.chosen }?.text }
+    private var chosen: String? { panel.rows?.first { $0.id == panel.choice.id }?.text }
 
     @Test func theLastTextIsOneKeyAway() async throws {
         try await open(["old", "new\nwith two lines"])
@@ -51,6 +51,25 @@ import Testing
         #expect(texts == ["Bank holiday", "call the bank"] && pasteboard.string(forType: .string) == "Bank holiday")
     }
 
+    /// What they say is the newest text, and it has all the words.
+    @Test func whoeverSaysWhatTheyLookForDoesNotFindThat() async throws {
+        try await open((0..<150).map { "invoice \($0)" } + ["Invoice."])
+        panel.words = "Invoice."
+        await panel.settle()
+        #expect(texts.count == 100 && chosen == "invoice 149")
+        // The next hundred still come.
+        panel.more()
+        await panel.settle()
+        #expect(texts.count == 150 && !texts.contains("Invoice."))
+    }
+
+    @Test func butItIsThereWhenNothingElseHasTheWord() async throws {
+        try await open(["a film", "Invoice."])
+        panel.words = "Invoice."
+        await panel.settle()
+        #expect(texts == ["Invoice."])
+    }
+
     @Test func theNextTimeItBeginsAnew() async throws {
         try await open(["one", "two"])
         panel.words = "one"
@@ -64,19 +83,19 @@ import Testing
     @Test func theArrowsStopAtBothEnds() async throws {
         try await open((0..<12).map { "text \($0)" })
         for (key, text) in [(PanelModel.Key.up, 11), (.down, 10), (.pageDown, 2), (.pageDown, 0), (.down, 0), (.pageUp, 8), (.pageUp, 11)] {
-            let steps = panel.steps
+            let steps = panel.choice.steps
             _ = panel.press(key)
             // It is said aloud and comes into view.
-            #expect(chosen == "text \(text)" && heard.last == chosen && panel.steps > steps)
+            #expect(chosen == "text \(text)" && heard.last == chosen && panel.choice.steps > steps)
         }
     }
 
     @Test func aRestingPointerChoosesNothing() async throws {
         try await open(["c", "b", "a"])
         let rows = try #require(panel.rows), place = NSPoint(x: -5_000, y: 7)
-        let steps = panel.steps
+        let steps = panel.choice.steps
         panel.point(at: rows[1], from: place)
-        #expect(chosen == "b" && panel.steps == steps)
+        #expect(chosen == "b" && panel.choice.steps == steps)
         // The list has moved, and not the pointer.
         panel.point(at: rows[2], from: place)
         #expect(chosen == "b")
@@ -104,13 +123,13 @@ import Testing
 
     @Test func spaceOpensARowButNotWhileSomebodyTypes() async throws {
         try await open(["pull the plug", "pull request"])
-        #expect(panel.press(.open) && panel.opened == panel.chosen)
+        #expect(panel.press(.open) && panel.opened == panel.choice.id)
         #expect(panel.press(.open) && panel.opened == nil)
         panel.words = "pull"
         await panel.settle()
-        #expect(!panel.press(.open) && !panel.press(.delete) && panel.opened == nil && panel.deleted == nil)
+        #expect(!panel.press(.open) && !panel.press(.delete) && panel.opened == nil && panel.bin.id == nil)
         _ = panel.press(.down)
-        #expect(panel.press(.open) && panel.opened == panel.chosen && chosen == "pull the plug")
+        #expect(panel.press(.open) && panel.opened == panel.choice.id && chosen == "pull the plug")
         // The page keys turn the pages of the opened text.
         _ = panel.press(.pageDown)
         #expect(panel.pages == 1 && chosen == "pull the plug")
@@ -120,7 +139,7 @@ import Testing
         try await open(["ask clock", "other"])
         _ = panel.press(.down)
         _ = panel.press(.correct)
-        #expect(panel.correction == "ask clock" && panel.opened == panel.chosen)
+        #expect(panel.correction == "ask clock" && panel.opened == panel.choice.id)
         for key in [PanelModel.Key.up, .down, .pageDown, .open, .delete, .undo] { #expect(!panel.press(key), "\(key) belongs to the text") }
         panel.correction = "ask Claude"
         #expect(panel.press(.take) && panel.correction == nil && panel.opened != nil && texts == ["other", "ask Claude"])
@@ -157,11 +176,11 @@ import Testing
         try await open(["c", "b", "a"])
         _ = panel.press(.down)
         _ = panel.press(.delete)
-        #expect(panel.deleted == panel.rows?[1].id && chosen == "c")
+        #expect(panel.bin.id == panel.rows?[1].id && chosen == "c")
         // The keys pass over it.
         _ = panel.press(.up)
         #expect(chosen == "a")
-        #expect(panel.press(.undo) && panel.deleted == nil && chosen == "b" && !panel.press(.undo))
+        #expect(panel.press(.undo) && panel.bin.id == nil && chosen == "b" && !panel.press(.undo))
         panel.end()
         #expect(try await saved() == ["a", "b", "c"])
     }
@@ -181,7 +200,7 @@ import Testing
         try await open(["c", "b", "a"])
         #expect(panel.press(.delete))
         for _ in 0..<5 { #expect(panel.press(.delete, isHeld: true)) }
-        #expect(texts == ["a", "b", "c"] && panel.deleted == panel.rows?[0].id && chosen == "b")
+        #expect(texts == ["a", "b", "c"] && panel.bin.id == panel.rows?[0].id && chosen == "b")
         // It goes on through the rows, and a space in a search is repeated as in any text.
         _ = panel.press(.down, isHeld: true)
         #expect(chosen == "c")
@@ -194,7 +213,7 @@ import Testing
     @Test func theOnlyOneCanBeDeletedToo() async throws {
         try await open(["a"])
         _ = panel.press(.delete)
-        #expect(panel.chosen == nil)
+        #expect(panel.choice.id == nil)
         _ = panel.press(.take)
         #expect(pasteboard.string(forType: .string) == nil)
         _ = panel.press(.undo)
@@ -232,7 +251,7 @@ import Testing
         await panel.opening?.value
         let sound = try #require(panel.sound)
         #expect(abs(sound.seconds - 1.5) < 0.05 && !sound.isPlaying && sound.way == 0)
-        let url = try #require(await archive.sound(of: panel.chosen!)), strokes = Sound.strokes(of: url)
+        let url = try #require(await archive.sound(of: panel.choice.id!)), strokes = Sound.strokes(of: url)
         #expect(strokes.count == Sound.pieces && strokes[2...9].allSatisfy { $0! > 0.9 } && strokes[14...21].allSatisfy { $0 == nil })
         #expect(strokes[26...33].allSatisfy { abs($0! - 0.5) < 0.1 })
         _ = panel.press(.open)
@@ -244,9 +263,9 @@ import Testing
         _ = panel.press(.play)
         await panel.opening?.value
         // It stays open, whether it was before or not.
-        #expect(panel.opened == panel.chosen && panel.trouble == "There is no sound of this one" && heard.last == panel.trouble)
+        #expect(panel.opened == panel.choice.id && panel.trouble == "There is no sound of this one" && heard.last == panel.trouble)
         _ = panel.press(.play)
-        #expect(panel.opened == panel.chosen)
+        #expect(panel.opened == panel.choice.id)
     }
 
     @Test func theSettingsTakeTheKeysWhileTheyAreOpen() async throws {
@@ -254,7 +273,7 @@ import Testing
         try await open(["b", "a"])
         panel.onLeave = { hasLeft = true }
         for key in [PanelModel.Key.open, .settings, .down, .down] { _ = panel.press(key) }
-        #expect(panel.settings.page == .all && panel.settings.chosen == 2 && chosen == "a" && panel.opened == nil)
+        #expect(panel.settings.page == .all && panel.settings.choice.id == 2 && chosen == "a" && panel.opened == nil)
         #expect(heard.last == "Microphone, Automatic")
         // Escape goes back first, and then away.
         _ = panel.press(.leave)

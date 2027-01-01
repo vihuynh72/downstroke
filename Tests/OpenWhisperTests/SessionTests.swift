@@ -102,7 +102,7 @@ private actor Reader: Hearing {
         #expect(shown.last == .working(isScribe: false))
         #expect(await soon { shown.last == .hidden })
         #expect(written == ["hello there"] && !muted)
-        #expect(await archive.recent(9).map { "\($0.text), \($0.app), \($0.window)" } == ["hello there, Notes, Ideas"])
+        #expect(await archive.recent(9).map { "\($0.text), \($0.app)" } == ["hello there, Notes"])
     }
 
     @Test func itIsKeptBeforeItIsWritten() async {
@@ -169,13 +169,15 @@ private actor Reader: Hearing {
 
     @Test func escapeStopsATextThatIsNotWrittenYet() async {
         let session = session(["one", "two"])
-        write = { _ in try await Task.sleep(for: .milliseconds(200)) }
+        let (gate, opener) = AsyncStream<Void>.makeStream()
+        write = { _ in for await _ in gate { break } }
         await hold(session)
         session.take(.finish)
         await hold(session)
         session.take(.finish)
         #expect(await soon { written == ["one"] })
         session.take(.cancel)
+        opener.finish()
         #expect(await soon { await archive.recent(9).count == 2 })
         try? await Task.sleep(for: .milliseconds(300))
         #expect(written == ["one"] && shown.last == .hidden)
@@ -185,15 +187,13 @@ private actor Reader: Hearing {
         let session = session(["what does idempotent mean", "", ""])
         scribe = { _ in ScribeAnswer(kind: .answer, text: "Twice is like once") }
         await ask(session)
-        session.shortcut = .milliseconds(200)
-        session.take(.begin(.dictate))
-        try? await Task.sleep(for: .milliseconds(50))
-        session.take(.cancel)
-        #expect(shown.last == .answer("Twice is like once"))
-        try? await Task.sleep(for: .milliseconds(300))
-        #expect(shown.last == .answer("Twice is like once") && !muted)
+        // Nothing lasts that long here.
+        session.shortcut = .seconds(60)
         await hold(session)
-        #expect(!muted)
+        session.take(.cancel)
+        #expect(shown.last == .answer("Twice is like once") && !muted)
+        session.shortcut = .zero
+        await hold(session)
         #expect(await soon { muted })
         session.take(.cancel)
         #expect(await soon { !muted } && shown.last == .hidden)
@@ -323,15 +323,13 @@ private actor Reader: Hearing {
         #expect(await archive.recent(1).map { "\($0.heard) > \($0.text) \($0.isScribe)" } == ["tell Sam I'm late > running late, sorry true"])
     }
 
-    @Test func aNewVersionTakesThePlaceOfWhatIsSelectedOrWasWrittenLast() async {
-        let session = session(["shorter", "shorter"])
+    /// The desk knows whether that is what was selected or the last text.
+    @Test func aNewVersionTakesThePlaceOfTheOldOne() async {
+        let session = session(["shorter"])
         scribe = { _ in ScribeAnswer(kind: .replace, text: "brief") }
         place.field = .text(before: "", selection: "a long text", after: "")
         await ask(session)
-        #expect(written == ["brief"] && rewritten.isEmpty)
-        place.field = .text(before: "brief", selection: "", after: "")
-        await ask(session)
-        #expect(written == ["brief"] && rewritten == ["brief"])
+        #expect(written.isEmpty && rewritten == ["brief"])
     }
 
     @Test func somethingNewLeavesTheSelectionAlone() async {
@@ -354,7 +352,7 @@ private actor Reader: Hearing {
         try? await Task.sleep(for: .milliseconds(500))
         #expect(shown.last == .listening(isScribe: false, since: nil) && !shown.contains(.answer("Twice is like once")))
         session.take(.finish)
-        #expect(shown.last == .answer("Twice is like once"))
+        #expect(await soon { shown.last == .answer("Twice is like once") })
         #expect(await soon { written == ["hello"] } && shown.last == .answer("Twice is like once"))
     }
 

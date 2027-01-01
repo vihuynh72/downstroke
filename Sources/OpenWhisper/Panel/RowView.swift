@@ -8,10 +8,10 @@ struct RowView: View {
     static let height = 40.0
 
     private var isOpen: Bool { panel.opened == row.id }
-    private var isChosen: Bool { panel.chosen == row.id }
+    private var isChosen: Bool { panel.choice.id == row.id }
 
     var body: some View {
-        if panel.deleted == row.id { gone } else {
+        if panel.bin.id == row.id { Gone(undo: panel.undo) } else {
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 12) {
                     AppIcon(bundle: row.bundle, isGrey: !isChosen).frame(height: Self.height)
@@ -69,19 +69,9 @@ struct RowView: View {
         .padding(.leading, 44).padding(.trailing, 4).padding(.bottom, 8).frame(height: 36)
     }
 
-    private var gone: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "trash").font(.system(size: 13, weight: .medium)).frame(width: 20).accessibilityHidden(true)
-            Text("Deleted")
-            Spacer()
-            KeyButton("Undo", "⌘Z", act: panel.undo)
-        }
-        .foregroundStyle(Ink.muted).padding(.horizontal, 12).frame(height: Self.height)
-    }
-
     /// A long text is one line too. When something is looked for, the line begins shortly before it, and what was found stands out.
     static func line(of text: String, finding words: String) -> AttributedString {
-        let words = words.split(whereSeparator: \.isWhitespace)
+        let words = Archive.words(in: words)
         func places(in text: String) -> [Range<String.Index>] { words.compactMap { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) } }
         var start = text.startIndex
         if let first = places(in: text).map(\.lowerBound).min(), text.distance(from: start, to: first) > 36 {
@@ -109,6 +99,21 @@ struct RowView: View {
         case ..<(300 * day): date.formatted(.dateTime.month().day())
         default: date.formatted(.dateTime.month().year())
         }
+    }
+}
+
+/// The place of a row that is deleted and can still come back.
+struct Gone: View {
+    let undo: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "trash").font(.system(size: 13, weight: .medium)).frame(width: 20).accessibilityHidden(true)
+            Text("Deleted")
+            Spacer()
+            KeyButton("Undo", "⌘Z", act: undo)
+        }
+        .foregroundStyle(Ink.muted).padding(.horizontal, 12).frame(height: RowView.height)
     }
 }
 

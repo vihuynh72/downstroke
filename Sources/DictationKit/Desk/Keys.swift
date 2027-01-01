@@ -11,8 +11,8 @@ public enum HandsMark {
 
 /// What the keyboard is set to.
 struct Keyboard {
-    /// The keys for these letters. Not every keyboard has them where the American one does. Nil when there is none.
-    var v: CGKeyCode?, j: CGKeyCode?
+    /// The key for this letter. Not every keyboard has it where the American one does. Nil when there is none.
+    var v: CGKeyCode?
     /// An input method such as Telex makes other letters of those that are typed.
     var isPlain: Bool
 
@@ -23,7 +23,6 @@ struct Keyboard {
         return Keyboard(
             // Some layouts change while Command is held.
             v: layouts.lazy.compactMap { key(for: "v", holding: cmdKey, on: $0) }.first,
-            j: layouts.lazy.compactMap { key(for: "j", on: $0) }.first,
             isPlain: input.flatMap { property(kTISPropertyInputSourceType, of: $0) as? String } == kTISTypeKeyboardLayout as String)
     }
 

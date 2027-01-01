@@ -6,21 +6,27 @@ import Observation
 /// What the panel under the sign in the menu bar shows, and what its keys do.
 @MainActor @Observable
 final class PanelModel {
-    enum Key { case up, down, pageUp, pageDown, take, open, leave, play, correct, delete, undo, settings }
+    enum Key {
+        case up, down, pageUp, pageDown, take, open, leave, play, correct, delete, undo, settings
+
+        /// Whether it goes on through the rows while nobody lets go of it. The others would delete one after the other.
+        var moves: Bool { [.up, .down, .pageUp, .pageDown].contains(self) }
+    }
 
     /// What is looked for. Without it, all of them are there.
     var words = "" {
         didSet {
             guard words != oldValue else { return }
             close()
-            (isAmongRows, chosen, most) = (words.isEmpty, nil, Self.page)
+            choice.search(words)
+            most = Self.page
             look()
         }
     }
     /// The newest first. Nil until they have been read.
     private(set) var rows: [Dictation]?
     /// The row that Return copies.
-    private(set) var chosen: UUID?
+    private(set) var choice = Choice<UUID>()
     /// The row that shows all of its text.
     private(set) var opened: UUID?
     /// What was said, when it is opened and its sound is there.
@@ -28,11 +34,9 @@ final class PanelModel {
     /// The opened text while it is being corrected.
     var correction: String?
     /// The row that can still come back.
-    private(set) var deleted: UUID?
+    let bin = Bin<UUID>()
     /// What went wrong, in one line.
     private(set) var trouble: String?
-    /// Another number whenever the chosen row has to come into view.
-    private(set) var steps = 0
     /// How many pages further the opened text has to go.
     private(set) var pages = 0
 
@@ -51,14 +55,9 @@ final class PanelModel {
     private let archive: Archive
     private let pasteboard: NSPasteboard
     private var most = PanelModel.page
-    private var pointer = NSPoint.zero
-    /// Whether the person goes through the rows. While they type words, Space is a space.
-    private var isAmongRows = true
     @ObservationIgnored private var looking: Task<Void, Never>?
     /// Until the sound of the opened one is there.
     @ObservationIgnored private(set) var opening: Task<Void, Never>?
-    /// Until a deleted row is gone for good.
-    @ObservationIgnored private var waiting: Task<Void, Error>?
     /// What is on its way to the disk.
     @ObservationIgnored private(set) var writing: Task<Void, Never>?
 
@@ -71,11 +70,15 @@ final class PanelModel {
         settings.onTrouble = { [weak self] in self?.complain($0) }
         settings.onLeave = { [weak self] in self?.onLeave() }
         settings.announce = { [weak self] in self?.announce($0) }
+        bin.onEmpty = { [weak self] id in
+            self?.rows?.removeAll { $0.id == id }
+            self?.write("It was not deleted") { try await $0.delete(id) }
+        }
     }
 
     /// It opens, and nothing of the last time is left.
     func begin() {
-        (rows, chosen, places, pointer, isAmongRows) = (nil, nil, [:], NSEvent.mouseLocation, true)
+        (rows, places, choice) = (nil, [:], Choice())
         words = ""
         look()
     }
@@ -85,7 +88,7 @@ final class PanelModel {
         trouble = nil
         settings.end()
         close()
-        remove()
+        bin.empty()
     }
 
     /// The app quits. The main thread waits here until everything is on the disk, because nothing goes on after it.
@@ -105,10 +108,12 @@ final class PanelModel {
         looking?.cancel()
         looking = Task {
             await writing?.value
-            let found = words.isEmpty ? await archive.recent(most) : await archive.search(words, limit: most)
+            let all = words.isEmpty ? await archive.recent(most) : await archive.search(words, limit: most + 1)
             guard !Task.isCancelled else { return }
+            // Whoever says what they look for has just dictated it, and does not look for that.
+            let others = all.filter { $0.text != words }, found = Array((others.isEmpty ? all : others).prefix(most))
             (rows, looking) = (found, nil)
-            if row(chosen) == nil { choose(found.first { $0.id != deleted }) }
+            if row(choice.id) == nil { choose(found.first { $0.id != bin.id }?.id) }
         }
     }
 
@@ -124,26 +129,21 @@ final class PanelModel {
 
     private func row(_ id: UUID?) -> Dictation? { rows?.first { $0.id == id } }
 
-    private func choose(_ row: Dictation?) {
-        (chosen, steps) = (row?.id, steps + 1)
-        row.map { announce(String($0.text.prefix(200))) }
+    private func choose(_ id: UUID?) {
+        choice.take(id)
+        sayChoice()
     }
+
+    private func sayChoice() { row(choice.id).map { announce(String($0.text.prefix(200))) } }
 
     private func move(_ step: Int) {
-        isAmongRows = true
-        guard let rows = rows?.filter({ $0.id != deleted }), !rows.isEmpty else { return }
-        let now = rows.firstIndex { $0.id == chosen } ?? 0
-        choose(rows[min(max(now + step, 0), rows.count - 1)])
+        choice.move(step, through: rows?.map(\.id).filter { $0 != bin.id } ?? [])
+        sayChoice()
     }
 
-    /// Only a pointer that moves chooses. Rows also run through under one that rests.
-    func point(at row: Dictation, from place: NSPoint = NSEvent.mouseLocation) {
-        if place != pointer { chosen = row.id }
-        pointer = place
-    }
+    func point(at row: Dictation, from place: NSPoint = NSEvent.mouseLocation) { choice.point(at: row.id, from: place) }
 
-    /// False for a key that belongs to the text that is being written. `isHeld` when it comes again because nobody has let go of it:
-    /// then it may go on through the rows, but not delete one after the other.
+    /// False for a key that belongs to the text that is being written. `isHeld` when it comes again because nobody has let go of it.
     func press(_ key: Key, isHeld: Bool = false) -> Bool {
         if correction != nil {
             if key == .take { save() } else if key == .leave { correction = nil } else { return false }
@@ -151,10 +151,10 @@ final class PanelModel {
         }
         switch key {
         case _ where settings.page != nil: break
-        case .open where !isAmongRows, .delete where !isAmongRows, .undo where deleted == nil: return false
+        case .open where !choice.isAmongRows, .delete where !choice.isAmongRows, .undo where bin.id == nil: return false
         default: break
         }
-        if isHeld, ![.up, .down, .pageUp, .pageDown].contains(key) { return true }
+        if isHeld, !key.moves { return true }
         if key == .settings || settings.page != nil {
             key == .settings ? toggleSettings() : settings.press(key)
             return true
@@ -169,7 +169,7 @@ final class PanelModel {
     }
 
     private func act(_ key: Key) {
-        let row = row(chosen)
+        let row = row(choice.id)
         switch key {
         case .up: move(-1)
         case .down: move(1)
@@ -195,7 +195,7 @@ final class PanelModel {
     }
 
     /// In an opened text, or in the list.
-    private func turn(_ way: Int) { if opened != nil, opened == chosen { pages += way } else { move(8 * way) } }
+    private func turn(_ way: Int) { if opened != nil, opened == choice.id { pages += way } else { move(8 * way) } }
 
     // MARK: - What can be done with a row
 
@@ -215,7 +215,8 @@ final class PanelModel {
     private func open(_ row: Dictation, plays: Bool) {
         let wasOpen = opened == row.id
         close()
-        (chosen, opened, steps) = (row.id, wasOpen ? nil : row.id, steps + 1)
+        opened = wasOpen ? nil : row.id
+        choice.take(row.id)
         guard !wasOpen else { return }
         opening = Task {
             let url = await archive.sound(of: row.id)
@@ -253,39 +254,19 @@ final class PanelModel {
         write("The correction was not saved") { try await $0.change(id, text: text) }
     }
 
-    /// For some seconds its row only says that it is deleted, and it can come back.
     func delete(_ row: Dictation) {
-        remove()
+        bin.empty()
         if opened == row.id {
             correction = nil
             close()
         }
         announce("Deleted")
-        // On to its neighbour, so that the same key deletes the next one.
-        chosen = row.id
-        move(row.id == rows?.last?.id ? -1 : 1)
-        if chosen == row.id { chosen = nil }
-        deleted = row.id
-        waiting = Task {
-            try await Task.sleep(for: .seconds(6))
-            remove()
-        }
+        choice.leave(row.id, of: rows?.map(\.id) ?? [])
+        sayChoice()
+        bin.take(row.id)
     }
 
-    func undo() {
-        waiting?.cancel()
-        let row = row(deleted)
-        deleted = nil
-        row.map(choose)
-    }
-
-    private func remove() {
-        waiting?.cancel()
-        guard let id = deleted else { return }
-        deleted = nil
-        rows?.removeAll { $0.id == id }
-        write("It was not deleted") { try await $0.delete(id) }
-    }
+    func undo() { bin.giveBack().flatMap(row).map { choose($0.id) } }
 
     /// One after the other, and away from the main thread.
     private func write(_ trouble: String, _ act: @escaping @Sendable (Archive) async throws -> Void) {

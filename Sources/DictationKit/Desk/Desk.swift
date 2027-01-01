@@ -14,6 +14,7 @@ public enum DeskError: LocalizedError, Equatable {
     case notAllowed(in: String)
     /// It is gone, or nobody can be sure which words are it.
     case lastNotFound
+    case notSelected
     case stillSelected
 
     /// One line for the person.
@@ -26,6 +27,7 @@ public enum DeskError: LocalizedError, Equatable {
         case .notTaken(let app): "\(app.isEmpty ? "The app" : app) did not take it."
         case .notAllowed(let app): "I may not write in \(app.isEmpty ? "this app" : app)."
         case .lastNotFound: "I cannot find the last text."
+        case .notSelected: "Your selection is gone."
         case .stillSelected: "Your selection would be lost."
         }
         return reason + " Your text is on the clipboard."
@@ -67,12 +69,13 @@ public actor Desk {
     public func place(sincePress: Duration = .zero) -> Place {
         let spot = reader.look()
         var place = spot.place
-        place.element = spot.field
+        (place.element, place.caret) = (spot.field, spot.caret)
         if let last, isRightBehindIt(spot, sincePress) { place.field = .text(before: last.text, selection: "", after: nil) }
         return place
     }
 
-    /// Writes a text where the keyboard is now, instead of what is selected there, and exactly as it is. `Fit` makes it fit.
+    /// Writes a text where the keyboard is now, instead of what is selected there, and exactly as it is. `Fit` makes it fit. Only in a
+    /// terminal it becomes one line with a space behind it.
     /// It returns once the app has taken the text. What the person had copied is on the clipboard again a second later.
     ///
     /// `place` is where the text was meant for. When the person has gone to another window or another field since, it is not written, and
@@ -94,14 +97,18 @@ public actor Desk {
         try write(text, meantFor: place, press, keyboard, when: { $0?.isEmpty != false }, orElse: .stillSelected)
     }
 
-    /// Puts another version in the place of the last text, and leaves everything else as it is. One undo brings the old version back,
-    /// other than in a terminal. `sincePress` and `place` are the same as in `place` and `insert`.
+    /// Puts another version in the place of what was selected in `place`, or else of the last text, and leaves everything else as it is.
+    /// One undo brings the old version back, other than in a terminal. `sincePress` and `place` are the same as in `place` and `insert`.
     ///
-    /// When the person has corrected something in it, the corrected text goes. When it is not certain which words are it, nothing happens
-    /// to them and this throws.
-    public func replaceLast(with text: String, sincePress: Duration = .zero, at place: Place? = nil) async throws {
+    /// When the person has corrected something in the last text, the corrected one goes. When it is not certain which words are meant,
+    /// nothing happens to them and this throws.
+    public func replace(with text: String, sincePress: Duration = .zero, at place: Place? = nil) async throws {
         guard !text.isEmpty else { return }
         let press = ContinuousClock.now - sincePress, keyboard = await keyboard(), spot = try target(for: text, meantFor: place, press)
+        if let place, !place.selection.allSatisfy(\.isWhitespace) {
+            guard isSelected(in: spot, as: place) else { throw leave(text, .notSelected) }
+            return try write(text, meantFor: place, press, keyboard, when: { $0 == place.caret }, orElse: .notSelected)
+        }
         if let found = find(in: spot), let field = spot.field {
             guard reader.select(found.stretch, in: field) == found.text else { throw leave(text, .lastNotFound) }
             return try write(text, meantFor: place, press, keyboard, when: { $0 == found.stretch })
@@ -121,6 +128,16 @@ public actor Desk {
     /// What the field holds now that the last text went into, also when something else has the keyboard. Nil where the app does not say.
     public func textNow() -> String? {
         last.flatMap { $0.spot.place.isTerminal ? nil : $0.spot.field }.flatMap(reader.text)
+    }
+
+    /// Selects the words again that were selected in `place`, if the person has clicked since and the same still stand there.
+    private func isSelected(in spot: Spot, as place: Place) -> Bool {
+        // On a web page the breaks between paragraphs can be missing.
+        func isIt(_ text: String) -> Bool { text.filter { !$0.isNewline } == place.selection.filter { !$0.isNewline } }
+        if spot.caret == place.caret { return isIt(spot.place.selection) }
+        guard let field = spot.field, let old = place.caret, let all = reader.counted(in: field).map({ Array($0.utf16) }),
+              old.upperBound <= all.count, isIt(String(decoding: all[old], as: UTF16.self)) else { return false }
+        return reader.select(old, in: field).map(isIt) == true
     }
 
     // MARK: The last text
@@ -156,6 +173,7 @@ public actor Desk {
     private func write(_ text: String, meantFor place: Place?, _ press: ContinuousClock.Instant, _ keyboard: Keyboard,
                        when isReady: (Range<Int>?) -> Bool = { _ in true }, orElse error: DeskError = .lastNotFound) throws {
         var spot = try target(for: text, meantFor: place, press)
+        let text = spot.place.isTerminal ? Self.inOneLine(text) : text
         // Where macOS lets no letters through, they are lost without a word. That nobody takes a paste is noticed.
         let mayType = keyboard.isPlain && spot.reach == .everything
         var isTyped = mayType && Self.losesPastes(spot.place) && !text.contains(where: \.isNewline)
@@ -170,6 +188,13 @@ public actor Desk {
             throw leave(text, !isStillThere(spot) ? .elsewhere : spot.reach == .everything ? .notTaken(by: spot.place.app) : .notAllowed(in: spot.place.app))
         }
         last = LastText(text: text, spot: spot, around: around)
+    }
+
+    /// A line break in a shell runs what stands before it. And a terminal does not say what stands before the cursor, so without the space
+    /// the next text would stick to this one.
+    private static func inOneLine(_ text: String) -> String {
+        let line = text.replacing(#/\s*\R\s*/#, with: " ")
+        return line.last?.isWhitespace == true ? line : line + " "
     }
 
     /// What the field holds on both sides of the cursor. In an empty one only the hint that explains it, and that goes away.
@@ -239,7 +264,7 @@ public actor Desk {
     }
 
     private func type(_ text: String, in spot: Spot, _ keyboard: Keyboard) -> Bool {
-        let place = spot.place, isAllTyped = keys.type(text, newLine: { newLine(in: place, keyboard) }, while: { isStillThere(spot) })
+        let place = spot.place, isAllTyped = keys.type(text, newLine: { newLine(in: place) }, while: { isStillThere(spot) })
         // A field that says nothing, or that it is empty, is believed.
         guard isAllTyped, case .text(let before?, let selection, _) = place.field, !before.isEmpty || !selection.isEmpty else { return isAllTyped }
         return happens { reader.look().place.field != place.field }
@@ -256,9 +281,8 @@ public actor Desk {
 
     /// In a chat Return sends, and where it does not, Shift changes nothing or little.
     /// shortcut: goes by the best known apps, ask the field itself once apps can tell.
-    private func newLine(in place: Place, _ keyboard: Keyboard) {
+    private func newLine(in place: Place) {
         let documents = [".textedit", ".notes", ".word", ".excel", ".pages", ".numbers", ".keynote", ".powerpoint", ".mail", ".outlook", ".xcode", ".obsidian", "notion.id"]
-        if place.isTerminal { return keys.press(keyboard.j ?? CGKeyCode(kVK_ANSI_J), holding: .control) }
         // In a table, Shift goes up instead of down.
         let isDocument = documents.contains(where: place.bundle.lowercased().hasSuffix) || place.window.contains(#/- Google (Docs|Sheets|Slides)/#)
         keys.press(CGKeyCode(kVK_Return), holding: isDocument ? nil : .shift)

@@ -51,17 +51,8 @@ struct PanelView: View {
 
     @ViewBuilder private var list: some View {
         if let rows = panel.rows, !rows.isEmpty {
-            ScrollViewReader { scroll in
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(rows) { row in
-                            RowView(panel: panel, row: row).onAppear { if row.id == rows.last?.id { panel.more() } }
-                        }
-                    }
-                }
-                .contentMargins(Self.inset, for: .scrollContent).scrollIndicators(.never)
-                // An opened row has its new height only after this.
-                .onChange(of: panel.steps) { Task { panel.chosen.map { scroll.scrollTo($0) } } }
+            RowList(choice: panel.choice) {
+                ForEach(rows) { row in RowView(panel: panel, row: row).onAppear { if row.id == rows.last?.id { panel.more() } } }
             }
         } else if panel.rows == nil {
             Color.clear
@@ -79,7 +70,6 @@ struct PanelView: View {
             Text("Nothing with these words. Try just one").foregroundStyle(Ink.muted)
         }
     }
-
 
     /// What to press in any app, and what there is beside the texts.
     private var foot: some View {
@@ -103,6 +93,21 @@ struct PanelView: View {
         }
         .font(Ink.words).foregroundStyle(Ink.muted)
         .padding(.leading, 20).padding(.trailing, 12).frame(height: Self.bottom)
+    }
+}
+
+/// Rows that scroll, and go along with the one that is chosen.
+struct RowList<ID: Hashable, Rows: View>: View {
+    let choice: Choice<ID>
+    @ViewBuilder let rows: () -> Rows
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView { LazyVStack(spacing: 0, content: rows) }
+                .contentMargins(PanelView.inset, for: .scrollContent).scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
+                // An opened row has its new height only after this.
+                .onChange(of: choice.steps) { Task { choice.id.map { scroll.scrollTo($0) } } }
+        }
     }
 }
 
