@@ -29,7 +29,7 @@ final class Dictating {
                 guard case .text(let before, _, let after) = place.field else { return text }
                 return Fit.fitted(text, before: before, after: after) { !names.stand(atTheStartOf: text) && Fit.isKnown($0) }
             },
-            write: { text, place, isBehindSelection in try await desk.insert(text, at: place, behindSelection: isBehindSelection) },
+            write: { text, place, isBehindSelection in try await desk.insert(text, at: place, behindSelection: isBehindSelection, sincePress: sincePress()) },
             written: { [learner] in learner.watch($0) { await desk.textNow() } },
             takesEscape: { watch?.takesEscape = $0 },
             rewrite: { text, place in try await desk.replaceLast(with: text, sincePress: sincePress(), at: place) },

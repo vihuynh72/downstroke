@@ -32,6 +32,7 @@ import Testing
             return spot
         }
 
+        func exists(_ field: Place.Element) -> Bool { true }
         func text(of field: Place.Element) -> String? { tells ? value ?? all : "" }
         func counted(in field: Place.Element) -> String? { tells ? all : "" }
 

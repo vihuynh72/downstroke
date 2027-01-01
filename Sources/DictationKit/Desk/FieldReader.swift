@@ -16,6 +16,7 @@ struct Spot {
 /// What the desk wants to know from other apps. In tests a pretend app answers.
 protocol Reader {
     func look() -> Spot
+    func exists(_ field: Place.Element) -> Bool
     func text(of field: Place.Element) -> String?
     func counted(in field: Place.Element) -> String?
     func select(_ stretch: Range<Int>, in field: Place.Element) -> String?
@@ -34,6 +35,12 @@ final class FieldReader: Reader {
     func look() -> Spot {
         end = .now + .milliseconds(100)
         return holder().map(look) ?? Spot()
+    }
+
+    /// Whether it is still there, also when something else has the keyboard by now.
+    func exists(_ field: Place.Element) -> Bool {
+        end = .now + .milliseconds(100)
+        return copy(field.node, kAXRoleAttribute) != nil
     }
 
     /// All that a field holds, also when something else has the keyboard by now.
