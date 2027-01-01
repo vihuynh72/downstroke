@@ -45,6 +45,8 @@ public actor Desk {
     /// a clipboard manager can have been the first.
     private let patience: Double
     private var last: LastText?
+    /// The last paste, once the app has all of it.
+    private var taken: Clipboard.Loan?
 
     public init() {
         // Where the person has chosen single apps, macOS lets keys through only on this way.
@@ -61,8 +63,24 @@ public actor Desk {
     /// They can allow it for good in the system settings, once macOS has asked them.
     @MainActor public static var canPaste: Bool { NSPasteboard.general.accessBehavior == .alwaysAllow }
 
+    /// Call it when another app comes to the front: a browser tells about its fields only two seconds after the first question. It reads
+    /// nothing, asks only apps that are made of web pages, and each of them once.
+    public func wake() async {
+        // An app that is only just starting does not answer yet.
+        for _ in 0..<5 {
+            if reader.wake() { return }
+            try? await Task.sleep(for: .seconds(patience))
+        }
+    }
+
+    /// Call it when the person presses Command. What they had copied is then on the clipboard at once, and not only a second after the
+    /// last text, so that they can paste it. A text that the app has not taken yet stays.
+    public func giveBack() {
+        if let taken { withClipboard { $0.giveBack(taken) } }
+        taken = nil
+    }
+
     /// Where the keyboard is now. It takes a few thousandths of a second, and about a tenth when the app hangs.
-    /// Call it also when another app comes to the front: a browser tells about its fields only two seconds after the first question.
     ///
     /// `sincePress` is how long the person has not pressed a key or clicked, other than those for talking. Where an app does not say
     /// what stands before the cursor, it is the last text from here, if the person has touched nothing since.
@@ -182,6 +200,8 @@ public actor Desk {
             spot = try target(for: text, meantFor: place, press)
         }
         guard isReady(spot.caret) else { throw leave(text, error) }
+        // An app that hangs by now has named its window when the person had finished.
+        spot.place.home = spot.place.home ?? place?.home
         let around = around(spot), pieces = isTyped ? [] : pieces(of: text, in: spot.place)
         guard isTyped ? type(text, in: spot, keyboard) : paste(pieces, in: spot, keyboard) else {
             throw leave(text, !isStillThere(spot) ? .elsewhere : spot.reach == .everything ? .notTaken(by: spot.place.app) : .notAllowed(in: spot.place.app))
@@ -269,10 +289,11 @@ public actor Desk {
 
     private func paste(_ pieces: [String], in spot: Spot, _ keyboard: Keyboard) -> Bool {
         guard let v = keyboard.v else { return false }
-        var loan: Clipboard.Loan?
+        var loan: Clipboard.Loan?, wait = patience
+        taken = nil
         defer {
-            Task { [loan] in
-                try? await Task.sleep(for: .seconds(patience))
+            Task { [loan, wait] in
+                try? await Task.sleep(for: .seconds(wait))
                 if let loan { withClipboard { $0.giveBack(loan) } }
             }
         }
@@ -286,13 +307,20 @@ public actor Desk {
             let lent = withClipboard { $0.lend(piece) }
             loan = lent
             keys.press(v, holding: .command)
-            if lent.isTaken(within: patience) { continue }
+            var isTaken = lent.isTaken(within: patience), waits = 1
+            // An app that no longer names its window hangs. It gets to the cmd+V when it wakes up.
+            while !isTaken, waits < 10, spot.place.home != nil, reader.look().place.home == nil { (isTaken, waits) = (lent.isTaken(within: patience), waits + 1) }
+            if isTaken { continue }
             // Letters only go where a field is known to be, because elsewhere they could be shortcuts.
-            guard case .text = spot.place.field, keyboard.isPlain else { return false }
-            // A cmd+V that the app gets to only later must find nothing, or the text would stand there twice.
+            guard case .text = spot.place.field, keyboard.isPlain, reader.look().place.home != nil, isStillThere(spot) else { return false }
+            // A cmd+V that the app gets to only later must find nothing, or the text would stand there twice, or behind what the person had
+            // copied. In a browser only the page can hang, and nobody can see that.
             withClipboard { $0.withdraw(lent) }
+            if lent.isTaken(within: 0) { continue }
+            wait = patience * 10
             return type(pieces[i...].joined(), in: spot, keyboard)
         }
+        taken = loan
         return true
     }
 
@@ -300,12 +328,12 @@ public actor Desk {
         let place = spot.place, isAllTyped = keys.type(text, newLine: { newLine(in: place) }, while: { isStillThere(spot) })
         // A field that says nothing, or that it is empty, is believed.
         guard isAllTyped, case .text(let before?, let selection, _) = place.field, !before.isEmpty || !selection.isEmpty else { return isAllTyped }
-        return happens { reader.look().place.field != place.field }
+        return happens(tries: spot.isOnAPage ? 1000 : 50) { reader.look().place.field != place.field }
     }
 
-    /// An app gets to a key when it has time.
-    private func happens(_ isDone: () -> Bool) -> Bool {
-        for _ in 0..<50 {
+    /// An app gets to a key when it has time, and a page can take ten seconds.
+    private func happens(tries: Int = 50, _ isDone: () -> Bool) -> Bool {
+        for _ in 0..<tries {
             if isDone() { return true }
             usleep(UInt32(patience * 10_000))
         }

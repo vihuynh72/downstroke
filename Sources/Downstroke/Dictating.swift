@@ -62,9 +62,9 @@ final class Dictating {
             keys.forgetClick()
             if case .notice(_, _, isButton: true) = bar.model.state { self?.act() } else { session.click() }
         }
-        // A browser tells about its fields only some time after the first question, so it is asked as soon as it comes to the front.
+        // A browser tells about its fields only some time after it was asked, so that happens as soon as it comes to the front.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { _ in
-            Task { await desk.place() }
+            Task { await desk.wake() }
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] in
             guard ($0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == Self.willow else { return }

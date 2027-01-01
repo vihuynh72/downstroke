@@ -11,10 +11,13 @@ struct Spot {
     var field: Place.Element?
     /// The cursor or what is selected, as the field counts its letters.
     var caret: Range<Int>?
+    /// Whether the field is on a web page, in a browser or in an app that is made of one.
+    var isOnAPage = false
 }
 
 /// What the desk wants to know from other apps. In tests a pretend app answers.
 protocol Reader {
+    func wake() -> Bool
     func look() -> Spot
     func exists(_ field: Place.Element) -> Bool
     func text(of field: Place.Element) -> String?
@@ -31,6 +34,25 @@ final class FieldReader: Reader {
 
     /// An app that has the keyboard and hangs could otherwise hold up `holder` for six seconds.
     init() { AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1) }
+
+    /// Asks the app in front for its page if it is made of one and was not asked before. False when it has to be asked again.
+    func wake() -> Bool { NSWorkspace.shared.frontmostApplication.map(wake) ?? true }
+
+    func wake(_ app: NSRunningApplication) -> Bool {
+        let bundle = app.bundleIdentifier ?? "", pid = app.processIdentifier
+        guard asked[pid] == nil, !Place.keepsPasswords(bundle), Reach.covers(bundle), Self.isMadeOfPages(app) else { return true }
+        end = .now + .milliseconds(100)
+        wake(pid)
+        return asked[pid] != nil
+    }
+
+    /// Goes by the files of the app, so that nobody has to look into it. Chromium brings a framework with the name of the product.
+    private static func isMadeOfPages(_ app: NSRunningApplication) -> Bool {
+        // Some apps only start another one that lies elsewhere.
+        let folder = app.executableURL?.deletingLastPathComponent().deletingLastPathComponent().appending(path: "Frameworks")
+        let names = folder.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.path(percentEncoded: false)) } ?? []
+        return names.contains { $0.hasSuffix(" Framework.framework") } || app.bundleIdentifier?.hasPrefix("com.apple.Safari") == true
+    }
 
     func look() -> Spot {
         end = .now + .milliseconds(100)
@@ -108,14 +130,15 @@ final class FieldReader: Reader {
         let v = values(of: field, [kAXRoleAttribute, kAXSubroleAttribute, "AXDOMClassList", "AXEditableAncestor"])
         guard let role = v[0] as? String else { return }
         let classes = v[2] as? [String], isEditable = v[3].map { CFGetTypeID($0) == AXUIElementGetTypeID() } == true
-        if classes != nil || role == "AXWebArea" {
+        spot.isOnAPage = classes != nil || role == "AXWebArea"
+        if spot.isOnAPage {
             wake(pid)
             spot.place.page = spot.place.page ?? page(of: field)
         }
         if let kind = Place.field(role: role, subrole: v[1] as? String, classes: classes, isEditable: isEditable) {
             // Some apps draw everything themselves, so that there is nothing in their window. And a browser that was asked only now
             // still says that its page has the keyboard.
-            let isGuess = role == kAXWindowRole ? isBare(field) : asked[pid].map { $0.duration(to: .now) < .seconds(3) } == true
+            let isGuess = role == kAXWindowRole ? isBare(field) : asked[pid].map { $0.duration(to: .now) < .seconds(3) } ?? spot.isOnAPage
             if kind == .password || kind == .noField && !isGuess { spot.place.field = kind }
             return
         }
@@ -148,12 +171,11 @@ final class FieldReader: Reader {
     /// Asks an app for its page. A browser takes about two seconds for that, and asking again would start them anew.
     private func wake(_ pid: pid_t) {
         guard asked[pid] == nil else { return }
-        asked[pid] = .now
         let app = AXUIElementCreateApplication(pid)
-        // The first is for apps that are made of web pages, the second for browsers.
-        if !ask(app, { AXUIElementSetAttributeValue($0, "AXManualAccessibility" as CFString, kCFBooleanTrue) }) {
-            _ = ask(app) { AXUIElementSetAttributeValue($0, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }
-        }
+        // The first is for apps that are made of web pages, the second for browsers. One that is only just starting says no to both, and
+        // remembers nothing of it.
+        if ask(app, { AXUIElementSetAttributeValue($0, "AXManualAccessibility" as CFString, kCFBooleanTrue) })
+            || ask(app, { AXUIElementSetAttributeValue($0, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue) }) { asked[pid] = .now }
     }
 
     // MARK: Around the cursor

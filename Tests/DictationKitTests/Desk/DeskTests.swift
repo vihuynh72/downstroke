@@ -20,15 +20,25 @@ extension NSPasteboard {
         var second: Place.Field?
         /// What the person does after some letters.
         var later = {}
-        private(set) var events: [CGEvent] = [], text = "", looks = 0
+        /// How often it still has to be asked for its page. And it can hang, and then does nothing and gets to the keys later. In a browser
+        /// only the page does, and the window goes on answering.
+        var sleeps = 0, hangs = false, answers = true, wakesAtTheNextLook = false
+        private(set) var events: [CGEvent] = [], waiting: [CGEvent] = [], text = "", looks = 0
         /// What lay on the clipboard with the last paste, and while letters came.
         private(set) var marks: [NSPasteboard.PasteboardType] = [], left: String?
         let board = NSPasteboard.ofOurOwn()
 
+        func wake() -> Bool {
+            sleeps -= 1
+            return sleeps < 0
+        }
+
         func look() -> Spot {
+            if wakesAtTheNextLook, !waiting.isEmpty { DispatchQueue.main.sync { goOn() } }
+            guard answers else { return Spot(place: Place(app: place.app, bundle: place.bundle)) }
             looks += 1
             if looks == 2, let second { place.field = second }
-            return Spot(place: place, reach: reach, field: isNamedAnew ? DeskTests.element(pid_t(100 + looks)) : field)
+            return Spot(place: place, reach: reach, field: isNamedAnew ? DeskTests.element(pid_t(100 + looks)) : field, isOnAPage: hangs)
         }
 
         func exists(_ field: Place.Element) -> Bool { !isBuiltAnew }
@@ -39,7 +49,19 @@ extension NSPasteboard {
         /// On the main thread, where everything that uses a clipboard belongs.
         func take(_ event: CGEvent) { DispatchQueue.main.sync { get(event) } }
 
+        /// Gets to everything that was pressed meanwhile.
+        func goOn() {
+            (hangs, answers, wakesAtTheNextLook) = (false, true, false)
+            let pressed = waiting
+            waiting = []
+            pressed.forEach(get)
+        }
+
         private func get(_ event: CGEvent) {
+            if hangs {
+                waiting.append(event)
+                return later()
+            }
             events.append(event)
             guard event.type == .keyDown else { return }
             var units = [UInt16](repeating: 0, count: 40), count = 0
@@ -58,8 +80,8 @@ extension NSPasteboard {
     /// Stands for any window or field.
     private nonisolated static func element(_ number: pid_t) -> Place.Element { Place.Element(node: AXUIElementCreateApplication(number)) }
 
-    private func desk(isPlain: Bool = true) -> Desk {
-        Desk(reader: app, keyboard: { Keyboard(v: 9, isPlain: isPlain) }, post: app.take, board: app.board, patience: 0.05)
+    private func desk(isPlain: Bool = true, patience: Double = 0.05) -> Desk {
+        Desk(reader: app, keyboard: { Keyboard(v: 9, isPlain: isPlain) }, post: app.take, board: app.board, patience: patience)
     }
 
     init() {
@@ -151,6 +173,69 @@ extension NSPasteboard {
         try await desk().insert("we go.")
         #expect(app.text == "we go." && app.left == nil)
         #expect(try await comesBack())
+    }
+
+    /// The person presses Command before they press V.
+    @Test func whatWasCopiedIsBackWhenThePersonNeedsIt() async throws {
+        let desk = desk(patience: 50)
+        try await desk.insert("Hello.")
+        #expect(copied == "Hello.")
+        await desk.giveBack()
+        #expect(copied == "my own")
+        copy("newer")
+        await desk.giveBack()
+        #expect(copied == "newer")
+    }
+
+    /// It can hang already before the text comes, or only then.
+    @Test(arguments: [true, false]) func anAppThatHangsGetsTheTextWhenItWakesUp(isEarly: Bool) async throws {
+        let desk = desk(patience: 0.3), place = await desk.place()
+        (app.hangs, app.answers) = (true, !isEarly)
+        app.later = { [app] in app.answers = false }
+        let writing = Task { try await desk.insert("we go.", at: place) }
+        try await Task.sleep(for: .milliseconds(900))
+        app.goOn()
+        try await writing.value
+        #expect(app.text == "we go.")
+        #expect(try await comesBack())
+    }
+
+    /// Nobody waits for ever. The text lies there for the person by then, and for the app too.
+    @Test func anAppThatDoesNotWakeUpGetsTheTextLater() async throws {
+        app.later = { [app] in app.answers = false }
+        app.hangs = true
+        let desk = desk()
+        await #expect(throws: DeskError.notTaken(by: "Chat")) { try await desk.insert("we go.") }
+        await desk.giveBack()
+        #expect(copied == "we go.")
+        app.goOn()
+        #expect(app.text == "we go.")
+    }
+
+    @Test func anAppThatWakesUpInTheLastMomentGetsNoLettersToo() async throws {
+        (app.hangs, app.wakesAtTheNextLook) = (true, true)
+        try await desk().insert("we go.")
+        #expect(app.text == "we go.")
+    }
+
+    /// The letters are on their way by then, and the cmd+V before them must not find what the person had copied.
+    @Test func aPageThatHangsGetsTheTextOnceToo() async throws {
+        app.hangs = true
+        let desk = desk(patience: 0.3)
+        // An empty field is believed.
+        try await desk.insert("we go.")
+        await desk.giveBack()
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(copied == nil)
+        app.goOn()
+        // For another one it waits.
+        app.hangs = true
+        let writing = Task { try await desk.insert(" And stay.") }
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(copied == nil)
+        app.goOn()
+        try await writing.value
+        #expect(app.text == "we go. And stay.")
     }
 
     // MARK: Typing
@@ -320,6 +405,14 @@ extension NSPasteboard {
         let text = String(repeating: "a long text ", count: 200)
         await #expect(throws: DeskError.elsewhere) { try await desk().insert(text) }
         #expect(app.text.count < 1000 && copied == text)
+    }
+
+    // MARK: Apps that are made of web pages
+
+    @Test(arguments: [(0, 1), (2, 3), (9, 5)]) func asksAnAppThatIsOnlyJustStartingAgain(refusals: Int, questions: Int) async {
+        app.sleeps = refusals
+        await desk().wake()
+        #expect(refusals - app.sleeps == questions && app.looks == 0)
     }
 
     // MARK: The next text
