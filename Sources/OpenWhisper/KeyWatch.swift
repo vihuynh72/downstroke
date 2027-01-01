@@ -8,14 +8,11 @@ import Synchronization
 final class KeyWatch: @unchecked Sendable {
     /// What it needs of the Mac. Tests bring their own.
     struct Mac: Sendable {
-        var isWillowRunning: @Sendable () -> Bool = {
-            autoreleasepool { !NSRunningApplication.runningApplications(withBundleIdentifier: "com.seewillow.WillowMac").isEmpty }
-        }
         var isLocked: @Sendable () -> Bool = { session("CGSSessionScreenIsLocked") as? Bool ?? false }
         /// While a password is being typed, macOS tells no app about keys. A terminal can ask for that all the time.
         var hidesKeys: @Sendable () -> Bool = { session("kCGSSessionSecureInputPID") != nil }
-        /// The keyboard itself. What the session says can stay "down" when a shortcut of macOS has taken the release.
-        var isHeld: @Sendable (Int) -> Bool = { CGEventSource.keyState(.hidSystemState, key: CGKeyCode($0)) }
+        /// What the keyboard itself says about Fn. For the session it can stay "down" when a shortcut of macOS has taken the release.
+        var isHeld: @Sendable () -> Bool = { CGEventSource.keyState(.hidSystemState, key: CGKeyCode(kVK_Function)) }
         /// The display stays on for as long as somebody keeps what this returns.
         var stayAwake: @Sendable () -> NSObjectProtocol = {
             ProcessInfo.processInfo.beginActivity(options: .idleDisplaySleepDisabled, reason: "Somebody is talking")
@@ -35,7 +32,6 @@ final class KeyWatch: @unchecked Sendable {
     private let mac: Mac
     private let onSign: @Sendable (KeySign) -> Void
     private let rules = Mutex(HoldKey())
-    private var talkKey = kVK_Function
     /// All modifiers that were down since the last moment without any, and when the first of them came, in nanoseconds since the
     /// Mac started.
     private var chord = (keys: UInt64(0), start: UInt64(0))
@@ -119,22 +115,16 @@ final class KeyWatch: @unchecked Sendable {
         let time = time(of: event)
         if type == .flagsChanged { follow(event.flags, at: time) }
         switch (type, key) {
-        case (.flagsChanged, kVK_Function), (.flagsChanged, kVK_RightOption):
-            // The common flag of both Option keys stays while the left one is down.
-            let isDown = key == kVK_Function ? event.flags.contains(.maskSecondaryFn)
-                : event.flags.rawValue & UInt64(NX_DEVICERALTKEYMASK) != 0
-            if !rules.withLock({ $0.isListening }) {
-                // On the lock screen anybody could talk into the app behind it.
-                guard isDown, !mac.isLocked() else { return }
-                // Not within a dictation, which would miss its end.
-                talkKey = mac.isWillowRunning() ? kVK_RightOption : kVK_Function
-            }
-            guard key == talkKey else { return }
-            take(isDown ? .press(withControl: withControl) : .release, at: time)
+        // Arrows and the like carry the flag of Fn as well, so it takes the key too.
+        case (.flagsChanged, kVK_Function):
+            guard event.flags.contains(.maskSecondaryFn) else { return take(.release, at: time) }
+            // On the lock screen anybody could talk into the app behind it.
+            if !rules.withLock({ $0.isListening }), mac.isLocked() { return }
+            take(.press(withControl: withControl), at: time)
             // At once, so that macOS has seen the shortest press too, and is believed when its release gets lost.
-            if isDown { look() }
+            look()
         case (.flagsChanged, kVK_Control), (.flagsChanged, kVK_RightControl):
-            if withControl { take(.control, at: time) }
+            take(.control(isDown: withControl), at: time)
         case (.flagsChanged, _), (.keyDown, Self.globe):
             break
         // The hot key tells of it, and the app in front does not get it.
@@ -149,7 +139,7 @@ final class KeyWatch: @unchecked Sendable {
     }
 
     /// The left Control and Command key, pressed together and let go, ask for the last text once more. With any other key or a
-    /// click in between they were a shortcut, and while Willow Voice runs they belong to it.
+    /// click in between they were a shortcut.
     private func follow(_ flags: CGEventFlags, at time: TimeInterval) {
         let down = flags.rawValue & Self.modifiers
         if chord.keys == 0 { chord.start = DispatchTime.now().uptimeNanoseconds }
@@ -157,8 +147,9 @@ final class KeyWatch: @unchecked Sendable {
         // Nobody can know then whether another key follows, so it counts as a shortcut.
         if down == Self.leftControlAndCommand, mac.hidesKeys() { chord.keys = .max }
         guard down == 0 else { return }
-        if chord.keys == Self.leftControlAndCommand, lastPress.load(ordering: .relaxed) < chord.start,
-           !mac.isWillowRunning(), !mac.isLocked() { take(.again, at: time) }
+        if chord.keys == Self.leftControlAndCommand, lastPress.load(ordering: .relaxed) < chord.start, !mac.isLocked() {
+            take(.again, at: time)
+        }
         chord.keys = 0
     }
 
@@ -166,7 +157,7 @@ final class KeyWatch: @unchecked Sendable {
     /// watch off, which it does after sleep without a word.
     func look() {
         if let tap, !CGEvent.tapIsEnabled(tap: tap) { CGEvent.tapEnable(tap: tap, enable: true) }
-        take(.look(isHeld: mac.isHeld(talkKey)), at: ProcessInfo.processInfo.systemUptime)
+        take(.look(isHeld: mac.isHeld()), at: ProcessInfo.processInfo.systemUptime)
     }
 
     /// How long the person has not clicked and not pressed a key, other than those for talking.

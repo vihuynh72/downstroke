@@ -4,8 +4,8 @@ import Carbon.HIToolbox
 /// and does not hold up any other key.
 @MainActor
 final class EscapeKey {
-    /// A hot key only answers to exactly its modifiers, and the person can hold Fn, Option and Control for talking.
-    private static let modifiers = [0, kEventKeyModifierFnMask, optionKey].flatMap { [$0, $0 | controlKey] }
+    /// A hot key only answers to exactly its modifiers, and the person can hold Fn and Control for talking.
+    private static let modifiers = [0, kEventKeyModifierFnMask, controlKey, kEventKeyModifierFnMask | controlKey]
     /// "ESCA" in ASCII.
     private nonisolated static let signature: OSType = 0x4553_4341
 

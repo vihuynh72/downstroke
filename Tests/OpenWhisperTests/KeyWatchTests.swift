@@ -7,15 +7,14 @@ import Testing
 /// A keyboard that is only there for the test. Nothing of it reaches the system.
 private final class Keyboard: @unchecked Sendable {
     var signs: [KeySign] = []
-    var isWillowRunning = false, isLocked = false, hidesKeys = false
-    /// What macOS would say about the talk key.
+    var isLocked = false, hidesKeys = false
+    /// What macOS would say about Fn.
     var isHeld = true
     /// There for as long as the watch keeps the display on.
     weak var awake: NSObject?
     private(set) lazy var watch = KeyWatch(
         mac: .init(
-            isWillowRunning: { self.isWillowRunning }, isLocked: { self.isLocked }, hidesKeys: { self.hidesKeys },
-            isHeld: { _ in self.isHeld },
+            isLocked: { self.isLocked }, hidesKeys: { self.hidesKeys }, isHeld: { self.isHeld },
             stayAwake: {
                 let token = NSObject()
                 self.awake = token
@@ -44,9 +43,6 @@ private final class Keyboard: @unchecked Sendable {
     private let keys = Keyboard()
     private let fn = CGEventFlags.maskSecondaryFn
     private let control = CGEventFlags.maskControl
-    /// What macOS sets while the left and the right Option key are down.
-    private let left = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x20)
-    private let right = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x40)
     private let plain: [KeySign] = [.begin(.dictate), .finish]
     private typealias Key = (code: Int, flags: CGEventFlags)
     private let leftControl = (kVK_Control, CGEventFlags(rawValue: CGEventFlags.maskControl.rawValue | 0x1))
@@ -89,44 +85,6 @@ private final class Keyboard: @unchecked Sendable {
         #expect(keys.watch.sincePress > .seconds(10))
     }
 
-    @Test func whileWillowRunsItIsTheRightOptionKey() {
-        keys.isWillowRunning = true
-        keys.turn(kVK_Function, fn, at: 0)
-        keys.turn(kVK_Function, at: 0.5)
-        keys.turn(kVK_Option, left, at: 0.6)
-        keys.turn(kVK_Option, at: 1)
-        #expect(keys.signs.isEmpty)
-        keys.turn(kVK_RightOption, right, at: 1.1)
-        keys.turn(kVK_RightOption, at: 2)
-        #expect(keys.signs == plain)
-    }
-
-    @Test func lettingGoOfTheRightOptionKeyCountsWhileTheLeftOneIsDown() {
-        keys.isWillowRunning = true
-        keys.turn(kVK_Option, left, at: 0)
-        keys.turn(kVK_RightOption, left.union(right), at: 0.1)
-        keys.turn(kVK_RightOption, left, at: 1)
-        #expect(keys.signs == plain)
-    }
-
-    @Test func theKeyStaysTheSameWithinADictation() {
-        keys.isWillowRunning = true
-        keys.turn(kVK_RightOption, right, at: 0)
-        keys.isWillowRunning = false
-        keys.turn(kVK_Function, fn.union(right), at: 0.2)
-        keys.turn(kVK_Function, right, at: 0.6)
-        keys.turn(kVK_RightOption, at: 1)
-        #expect(keys.signs == plain)
-
-        keys.turn(kVK_Function, fn, at: 1.1)
-        keys.isWillowRunning = true
-        keys.turn(kVK_Function, at: 2)
-        #expect(keys.signs == plain + plain)
-
-        keys.turn(kVK_Function, fn, at: 2.1)
-        #expect(keys.signs == plain + plain)
-    }
-
     // MARK: Together with other keys
 
     @Test(arguments: [kVK_Control, kVK_RightControl]) func controlMayComeFirstAndGoFirst(key: Int) {
@@ -136,6 +94,16 @@ private final class Keyboard: @unchecked Sendable {
         keys.turn(key, fn, at: 0.9)
         keys.turn(kVK_Function, at: 1)
         #expect(keys.signs == [.begin(.scribe), .finish])
+    }
+
+    @Test func controlTwiceWhileFnStaysDownIsScribeWithFreeHands() {
+        keys.turn(kVK_Function, fn, at: 0)
+        for time in [0.1, 0.3] {
+            keys.turn(kVK_Control, control.union(fn), at: time)
+            keys.turn(kVK_Control, fn, at: time + 0.1)
+        }
+        keys.turn(kVK_Function, at: 0.5)
+        #expect(keys.signs == [.begin(.dictate), .change(.scribe), .lock])
     }
 
     @Test func bothKeysMayComeUpAtTheSameMoment() {
@@ -270,12 +238,6 @@ private final class Keyboard: @unchecked Sendable {
         #expect(keys.signs.isEmpty)
         together(leftControl, leftCommand, from: 1)
         #expect(keys.signs == [.again])
-    }
-
-    @Test func whileWillowRunsTheyBelongToIt() {
-        keys.isWillowRunning = true
-        together(leftControl, leftCommand)
-        #expect(keys.signs.isEmpty)
     }
 
     // MARK: What the app does itself
