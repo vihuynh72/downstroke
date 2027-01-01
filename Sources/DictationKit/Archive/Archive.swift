@@ -59,7 +59,7 @@ public actor Archive {
 
     /// Those that have every one of these words, or part of a word, in their text. The newest first.
     public func search(_ words: String, limit: Int) -> [Dictation] {
-        let wanted = words.split(whereSeparator: \.isWhitespace).map { Self.fold(String($0)) }
+        let wanted = Self.words(in: words).map(Self.fold)
         var found: [Dictation] = []
         for entry in loaded().reversed() {
             if found.count >= limit { break }
@@ -73,6 +73,11 @@ public actor Archive {
         return found
     }
 
+    /// The words of a search, without the signs around them: whoever says "invoice" gets "Invoice." written.
+    public static func words(in search: String) -> [String] {
+        search.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: .punctuationCharacters) }.filter { !$0.isEmpty }
+    }
+
     /// Where the sound of a dictation is, if there is one.
     public func sound(of id: UUID) -> URL? {
         guard let date = loaded().first(where: { $0.dictation.id == id })?.dictation.date else { return nil }
@@ -82,11 +87,13 @@ public actor Archive {
 
     public func delete(_ id: UUID) throws {
         guard let date = loaded().first(where: { $0.dictation.id == id })?.dictation.date else { return }
+        try (deleted() + [id]).map(\.uuidString).joined(separator: "\n").write(to: deletedFile, atomically: true, encoding: .utf8)
         let file = textFile(date)
-        let kept = try Data(contentsOf: file).split(separator: UInt8(ascii: "\n")).filter { line in
-            if let other = try? JSONDecoder().decode(Dictation.self, from: line) { return other.id != id }
+        let kept = try Data(contentsOf: file).split(separator: UInt8(ascii: "\n")).compactMap { line -> Data? in
+            // Written anew, a line loses what is not kept any more, such as the title of the window.
+            if let other = try? JSONDecoder().decode(Dictation.self, from: line) { return other.id == id ? nil : try? JSONEncoder().encode(other) }
             // A torn line of this dictation still holds some of its words.
-            return !String(decoding: line, as: UTF8.self).contains(id.uuidString)
+            return String(decoding: line, as: UTF8.self).contains(id.uuidString) ? nil : line
         }
         // Atomic: written next to the file and then put in its place.
         try Data(kept.flatMap { $0 + [UInt8(ascii: "\n")] }).write(to: file, options: .atomic)
@@ -97,6 +104,14 @@ public actor Archive {
             }
         }
     }
+
+    /// The ids of the texts that were deleted one by one. They do not come back with a history from elsewhere.
+    func deleted() throws -> [UUID] {
+        guard FileManager.default.fileExists(atPath: deletedFile.path) else { return [] }
+        return try String(contentsOf: deletedFile, encoding: .utf8).split(separator: "\n").compactMap { UUID(uuidString: String($0)) }
+    }
+
+    private var deletedFile: URL { folder.appending(path: "deleted.txt") }
 
     /// Removes every text and sound. What else lies in the folder stays.
     public func deleteAll() throws {

@@ -45,7 +45,7 @@ struct WillowTests {
         let all = await archive.recent(9)
         #expect(all.map(\.text) == ["an odd name", "second", "ask Claude"])
         #expect(all.last == Dictation(id: first, date: Date(timeIntervalSinceReferenceDate: 818_000_000), seconds: 3.5,
-                                      heard: "ask clock", text: "ask Claude", app: "Notes", bundle: "com.apple.Notes", window: "A note"))
+                                      heard: "ask clock", text: "ask Claude", app: "Notes", bundle: "com.apple.Notes"))
         for (id, sound) in [(first, "one"), (second, "two")] {
             let url = try #require(await archive.sound(of: id))
             #expect(try String(contentsOf: url, encoding: .utf8) == sound)
@@ -54,6 +54,22 @@ struct WillowTests {
         #expect(try await Archive(folder: folder).bringAlong(from: willow) == 0)
         #expect(await Archive(folder: folder).recent(9) == all)
         #expect(try contents() == before)
+    }
+
+    @Test func whatWasDeletedStaysDeletedWhenTheyComeAlongAgain() async throws {
+        let gone = UUID(), stays = UUID()
+        for (id, text) in [(gone, "gone"), (stays, "stays")] {
+            try write("\(id).json", #"{"text":"\#(text)","date":818000000}"#)
+            try write("\(id).opus", text, in: "Recordings")
+        }
+        let archive = Archive(folder: folder)
+        #expect(try await archive.bringAlong(from: willow) == 2)
+        try await archive.delete(gone)
+        for archive in [archive, Archive(folder: folder)] {
+            #expect(try await archive.bringAlong(from: willow) == 0)
+            #expect(await archive.recent(9).map(\.text) == ["stays"])
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "sounds/2026-12").path) == ["\(stays).opus"])
     }
 
     @Test func aFolderThatIsNotThereIsAnError() async {

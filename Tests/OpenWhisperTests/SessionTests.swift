@@ -102,7 +102,7 @@ private actor Reader: Hearing {
         #expect(shown.last == .working(isScribe: false))
         #expect(await soon { shown.last == .hidden })
         #expect(written == ["hello there"] && !muted)
-        #expect(await archive.recent(9).map { "\($0.text), \($0.app), \($0.window)" } == ["hello there, Notes, Ideas"])
+        #expect(await archive.recent(9).map { "\($0.text), \($0.app)" } == ["hello there, Notes"])
     }
 
     @Test func itIsKeptBeforeItIsWritten() async {

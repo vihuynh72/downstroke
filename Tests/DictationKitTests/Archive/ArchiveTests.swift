@@ -22,7 +22,7 @@ struct ArchiveTests {
 
     @Test func whatWasKeptIsThereAfterARestartTheNewestFirst() async throws {
         var first = said("first\nwith two lines"), second = said("second", at: 60)
-        (first.app, first.bundle, first.window, first.isScribe) = ("Notes", "com.apple.Notes", "A note", true)
+        (first.app, first.bundle, first.isScribe) = ("Notes", "com.apple.Notes", true)
         second.heard = "um second"
         let archive = Archive(folder: folder)
         try await archive.keep(second, sound: [])
@@ -59,6 +59,8 @@ struct ArchiveTests {
         #expect(await archive.search("NINE cafe", limit: 5).map(\.text) == ["The café opens at nine"])
         #expect(await archive.search("nine", limit: 1).map(\.text) == ["Nine lives"])
         #expect(await archive.search("ten nine", limit: 5).isEmpty)
+        // As somebody says it, with the signs that a sentence has.
+        #expect(await archive.search("“Nine”, café.", limit: 5).map(\.text) == ["The café opens at nine"])
         #expect(await archive.search("  ", limit: 5).count == 2)
     }
 
@@ -89,6 +91,19 @@ struct ArchiveTests {
         #expect(await Archive(folder: folder).recent(5) == [stays])
         #expect(try !String(contentsOf: month, encoding: .utf8).contains("secret"))
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "sounds/2026-12").path).isEmpty)
+    }
+
+    /// The title of a window was kept once, also that of a private one.
+    @Test func whatIsNotKeptAnyMoreGoesWhenTheFileIsWrittenAnew() async throws {
+        let stays = said("stays"), goes = said("goes", at: 1)
+        let lines = try [stays, goes].map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self).dropLast() + #","window":"My bank"}"# + "\n" }
+        try FileManager.default.createDirectory(at: month.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try lines.joined().write(to: month, atomically: true, encoding: .utf8)
+        let archive = Archive(folder: folder)
+        #expect(await archive.recent(5) == [goes, stays])
+        try await archive.delete(goes.id)
+        #expect(try !String(contentsOf: month, encoding: .utf8).contains("bank"))
+        #expect(await Archive(folder: folder).recent(5) == [stays])
     }
 
     @Test func deletingAllLeavesWhatElseIsInTheFolder() async throws {

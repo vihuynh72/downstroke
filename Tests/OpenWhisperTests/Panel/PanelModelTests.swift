@@ -51,6 +51,25 @@ import Testing
         #expect(texts == ["Bank holiday", "call the bank"] && pasteboard.string(forType: .string) == "Bank holiday")
     }
 
+    /// What they say is the newest text, and it has all the words.
+    @Test func whoeverSaysWhatTheyLookForDoesNotFindThat() async throws {
+        try await open((0..<150).map { "invoice \($0)" } + ["Invoice."])
+        panel.words = "Invoice."
+        await panel.settle()
+        #expect(texts.count == 100 && chosen == "invoice 149")
+        // The next hundred still come.
+        panel.more()
+        await panel.settle()
+        #expect(texts.count == 150 && !texts.contains("Invoice."))
+    }
+
+    @Test func butItIsThereWhenNothingElseHasTheWord() async throws {
+        try await open(["a film", "Invoice."])
+        panel.words = "Invoice."
+        await panel.settle()
+        #expect(texts == ["Invoice."])
+    }
+
     @Test func theNextTimeItBeginsAnew() async throws {
         try await open(["one", "two"])
         panel.words = "one"

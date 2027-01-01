@@ -81,7 +81,7 @@ struct RowView: View {
 
     /// A long text is one line too. When something is looked for, the line begins shortly before it, and what was found stands out.
     static func line(of text: String, finding words: String) -> AttributedString {
-        let words = words.split(whereSeparator: \.isWhitespace)
+        let words = Archive.words(in: words)
         func places(in text: String) -> [Range<String.Index>] { words.compactMap { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) } }
         var start = text.startIndex
         if let first = places(in: text).map(\.lowerBound).min(), text.distance(from: start, to: first) > 36 {
