@@ -1,7 +1,7 @@
 /// Finds the places where a long dictation is cut while it is still going on, so that it can be read piece by piece.
 struct Cutter {
-    /// In samples. In short pieces more is misheard, and the model takes no more than 35 seconds at a time.
-    private static let shortest = 20 * VoiceMeter.sampleRate, longest = 30 * VoiceMeter.sampleRate
+    /// In samples. The model takes no more at a time, and the shorter the pieces are, the more is misheard.
+    private static let longest = 35 * VoiceMeter.sampleRate
 
     private(set) var loudness = Loudness()
     /// Where the last cut is, and how much has been heard in all.
@@ -9,20 +9,16 @@ struct Cutter {
     /// Whether anybody has spoken since the last cut.
     private(set) var hasVoice = false
 
-    /// Takes the next samples. When there is a good place for a cut, it returns where that is, counted from the beginning.
+    /// Takes the next samples. When a piece is full, it returns where to cut, counted from the beginning: where it was quietest in
+    /// the last five seconds.
     mutating func hear(_ samples: [Float]) -> Int? {
         loudness.hear(samples)
         end += samples.count
-        let length = end - start, silence = loudness.silence
         if loudness.isVoice { hasVoice = true }
-        var cut: Int?
-        if length >= Self.shortest, hasVoice, silence >= (length < Self.longest ? 0.5 : 0.2) {
-            cut = end - Int(silence / 2 * Double(VoiceMeter.sampleRate))
-        } else if length >= Self.longest {
-            cut = end - loudness.quietest
-        }
-        if let cut { (start, hasVoice) = (cut, false) }
-        return cut
+        guard end - start >= Self.longest else { return nil }
+        start = end - loudness.quietest
+        hasVoice = Double(loudness.quietest) > loudness.silence * Double(VoiceMeter.sampleRate)
+        return start
     }
 }
 

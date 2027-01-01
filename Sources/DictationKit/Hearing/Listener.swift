@@ -129,7 +129,8 @@ public actor Listener {
                 if samples == nil { end = recording.sound.count }
                 recording.sound += samples ?? []
                 let cut = cutter.hear(samples ?? []), silence = cutter.loudness.silence
-                if cutter.loudness.isVoice {
+                // It holds no more than what was said before the pause, and a cut can lie before that.
+                if cut != nil || cutter.loudness.isVoice {
                     recording.guess?.cancel()
                     recording.guess = nil
                 }

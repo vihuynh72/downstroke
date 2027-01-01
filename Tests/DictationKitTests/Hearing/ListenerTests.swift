@@ -37,7 +37,7 @@ private final class Tape: SoundSource {
     func play(_ seconds: Double, loud: Bool) {
         let hears = state.withLock(\.hears)
         for i in 0..<Int((seconds * 100).rounded()) {
-            let volume: Float = loud && i % 10 < 8 ? 0.1 : 0.0005
+            let volume: Float = loud && i % 10 < 7 ? 0.1 : 0.0005
             hears?((0..<160).map { $0 % 2 == 0 ? volume : -volume }, 16_000)
         }
     }
@@ -71,7 +71,7 @@ private actor Singer: Hearing {
             stumbles = false
             throw HearingError("It was not read")
         }
-        return Array(repeating: "la", count: sound.count { abs($0) > 0.05 } / 1280).joined(separator: " ")
+        return Array(repeating: "la", count: sound.count { abs($0) > 0.05 } / 1120).joined(separator: " ")
     }
 
     func stumble() { stumbles = true }
@@ -226,16 +226,17 @@ private actor Singer: Hearing {
     @Test func aLongDictationIsReadWhileItGoesOn() async throws {
         let tape = Tape(), singer = Singer(), listener = listener(tape, singer)
         try await listener.begin()
-        tape.play(21, loud: true)
-        tape.play(0.6, loud: false)
+        tape.play(33, loud: true)
+        tape.play(0.15, loud: false)
+        tape.play(2, loud: true)
         #expect(await soon { await singer.reads.count == 1 })
-        tape.play(6, loud: true)
+        tape.play(4, loud: true)
         #expect(await soon { await singer.reads.count == 2 })
         tape.play(0.2, loud: false)
         let heard = await listener.finish(), reads = await singer.reads
-        #expect(heard.text.split(separator: " ").count == 270 && reads.count == 3)
-        // What was said before the pause, five seconds on both sides of its middle, and the rest.
-        #expect(zip(reads, [21.4, 10, 6.55]).allSatisfy { abs($0 - $1) < 0.05 })
+        #expect(heard.text.split(separator: " ").count == 390 && reads.count == 3)
+        // Up to the quietest place, five seconds on both sides of it, and the rest.
+        #expect(zip(reads, [33.25, 10, 6.3]).allSatisfy { abs($0 - $1) < 0.05 }, "\(reads)")
     }
 
     /// Whoever pauses may have finished, so it is read then. If they go on, it is read again with the rest.
@@ -255,13 +256,11 @@ private actor Singer: Hearing {
         let tape = Tape(), singer = Singer(), listener = listener(tape, singer)
         await singer.stumble()
         try await listener.begin()
-        tape.play(21, loud: true)
-        tape.play(0.6, loud: false)
-        #expect(await soon { await singer.reads.count == 1 })
-        tape.play(1, loud: true)
+        tape.play(36, loud: true)
+        #expect(await soon { await !singer.reads.isEmpty })
         tape.play(0.2, loud: false)
         let heard = await listener.finish()
-        #expect(heard.text.split(separator: " ").count == 220 && heard.problem == nil)
+        #expect(heard.text.split(separator: " ").count == 360 && heard.problem == nil)
     }
 
     @Test func whatIsDroppedIsForgotten() async throws {
