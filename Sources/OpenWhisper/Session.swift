@@ -23,7 +23,7 @@ final class Session {
         var written: (String) -> Void = { _ in }
         /// Whether Escape is ours and not for the app in front.
         var takesEscape: (Bool) -> Void = { _ in }
-        /// Puts a new version where the last text stands.
+        /// Puts a new version in the place of what was selected, or else of the last text.
         var rewrite: (String, Place) async throws -> Void = { _, _ in }
         /// Gets ready what will make a text of it, while the person talks.
         var warmUp: (Mode) -> Void = { _ in }
@@ -213,12 +213,11 @@ final class Session {
         guard wanted[talk.id] != nil else { return }
         switch answer.kind {
         case .answer: tell(.answer(answer.text), for: .seconds(4) + .milliseconds(400) * answer.text.split(separator: " ").count)
-        case .replace where !place.hasSelection: try await parts.rewrite(answer.text, place)
+        case .replace: try await parts.rewrite(answer.text, place)
         case .write:
             // Something new does not take the place of what the person has selected.
             let here = await parts.place()
-            try await parts.write(parts.fitted(answer.text, here.behindSelection), place, here.hasSelection)
-        case .replace: try await parts.write(answer.text, place, false)
+            try await parts.write(parts.fitted(answer.text, here.behindSelection), place, !here.selection.isEmpty)
         }
         if let trouble = answer.trouble { tell(trouble, sign: "exclamationmark") }
     }
@@ -269,8 +268,6 @@ final class Session {
 }
 
 private extension Place {
-    var hasSelection: Bool { if case .text(_, let selection, _) = field { !selection.isEmpty } else { false } }
-
     /// As if the cursor stood behind what is selected.
     var behindSelection: Place {
         guard case .text(let before, let selection, let after) = field, !selection.isEmpty else { return self }

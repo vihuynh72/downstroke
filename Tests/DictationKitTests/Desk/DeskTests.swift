@@ -52,7 +52,7 @@ import Testing
     private nonisolated static func element(_ number: pid_t) -> Place.Element { Place.Element(node: AXUIElementCreateApplication(number)) }
 
     private func desk(isPlain: Bool = true) -> Desk {
-        Desk(reader: app, keyboard: { Keyboard(v: 9, j: 38, isPlain: isPlain) }, post: app.take, board: app.board, patience: 0.05)
+        Desk(reader: app, keyboard: { Keyboard(v: 9, isPlain: isPlain) }, post: app.take, board: app.board, patience: 0.05)
     }
 
     init() {
@@ -164,16 +164,27 @@ import Testing
         #expect(app.text == "Hello. Again.")
     }
 
-    /// Return alone would send a message, and run a command.
-    @Test(arguments: [("com.apple.Terminal", "", kVK_ANSI_J, .maskControl), ("com.example.chat", "", kVK_Return, .maskShift), ("com.apple.mail", "", kVK_Return, []),
-                      ("com.apple.Safari", "Plan - Google Docs", kVK_Return, [])] as [(String, String, Int, CGEventFlags)])
-    func aNewLineSendsNothing(bundle: String, window: String, key: Int, flag: CGEventFlags) async throws {
+    /// Return alone would send a message.
+    @Test(arguments: [("com.example.chat", "", .maskShift), ("com.apple.mail", "", []), ("com.apple.Safari", "Plan - Google Docs", [])] as [(String, String, CGEventFlags)])
+    func aNewLineSendsNothing(bundle: String, window: String, flag: CGEventFlags) async throws {
         copy("secret", "org.nspasteboard.ConcealedType")
-        app.place = Place(app: "", bundle: bundle, window: window, isTerminal: Place.isTerminal(bundle), field: .text(before: nil, selection: "", after: nil))
+        app.place = Place(app: "", bundle: bundle, window: window, field: .text(before: nil, selection: "", after: nil))
         try await desk().insert("a\nb")
         let line = try #require(app.events.first { $0.type == .keyDown && $0.getIntegerValueField(.keyboardEventKeycode) != 0 })
-        #expect(app.text == "a\nb" && Int(line.getIntegerValueField(.keyboardEventKeycode)) == key)
+        #expect(app.text == "a\nb" && Int(line.getIntegerValueField(.keyboardEventKeycode)) == kVK_Return)
         #expect(line.flags.intersection([.maskControl, .maskShift, .maskCommand]) == flag)
+    }
+
+    /// A line break would run the first line in a shell, and without the space the next text would stick to this one.
+    @Test func inATerminalATextIsOneLineWithASpaceBehindIt() async throws {
+        (app.place.isTerminal, app.place.field) = (true, .text(before: nil, selection: "", after: nil))
+        let desk = desk()
+        try await desk.insert("Hi Sam,\n\nthe deck is ready. \r\n")
+        #expect(app.text == "Hi Sam, the deck is ready. ")
+        #expect(await desk.place(sincePress: .seconds(9)).field == .text(before: app.text, selection: "", after: nil))
+        copy("secret", "org.nspasteboard.ConcealedType")
+        try await desk.insert("One\n  two")
+        #expect(app.text == "Hi Sam, the deck is ready. One two ")
     }
 
     /// macOS drops them in an app that was not chosen, and nothing would tell that the text is lost.
@@ -233,7 +244,7 @@ import Testing
         app.field = Self.element(4)
         for time in [Duration.zero, .seconds(9)] {
             await #expect(throws: DeskError.elsewhere) { try await desk.insert("Hello.", at: place, sincePress: time) }
-            await #expect(throws: DeskError.elsewhere) { try await desk.replaceLast(with: "Hello.", sincePress: time, at: place) }
+            await #expect(throws: DeskError.elsewhere) { try await desk.replace(with: "Hello.", sincePress: time, at: place) }
         }
         #expect(app.events.isEmpty && copied == "Hello.")
         app.field = Self.element(1)
