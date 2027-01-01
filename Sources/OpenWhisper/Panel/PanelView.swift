@@ -68,7 +68,7 @@ struct PanelView: View {
         } else if panel.hasNothing {
             HStack(spacing: 8) {
                 Text("Hold")
-                Keycap(panel.talkKey())
+                Keycap("fn")
                 Text("and talk")
             }
             .foregroundStyle(Ink.muted).accessibilityElement(children: .combine)
@@ -89,14 +89,14 @@ struct PanelView: View {
                 Text(trouble).lineLimit(1).foregroundStyle(Ink.ink)
             } else {
                 HStack(spacing: 6) {
-                    Keycap(panel.talkKey())
+                    Keycap("fn")
                     Text("Talk").padding(.trailing, 10)
-                    Keycap(panel.talkKey())
+                    Keycap("fn")
                     Keycap("⌃")
                     Text("Scribe")
                 }
                 .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
-                .accessibilityLabel("Hold \(panel.talkKey().replacing("⌥", with: "Option")) to talk, and Control with it for Scribe")
+                .accessibilityLabel("Hold fn to talk, and Control with it for Scribe")
             }
             Spacer()
             Signs(signs: [.init("gearshape", "Settings", "⌘,", act: panel.toggleSettings), .init("power", "Quit", "⌘Q") { NSApp.terminate(nil) }])

@@ -9,7 +9,7 @@ struct BarView: View {
     private static let stroke = 2.5, pitch = 5.0, gap = 9.0, tall = 16.0
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: isAnswer ? .top : .center, spacing: 10) {
             switch bar.state {
             case .hidden: EmptyView()
             case .listening(let isScribe, let since):
@@ -29,10 +29,16 @@ struct BarView: View {
                 self.sign(sign)
                 Text(words).font(Ink.words).foregroundStyle(Ink.ink).lineLimit(1)
                 if isButton { self.sign("chevron.right") }
+            case .answer(let words):
+                sign("pencil").padding(.top, 2)
+                Text(words).font(Ink.answer).foregroundStyle(Ink.ink).lineSpacing(4)
+                    .frame(maxWidth: 380, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                sign("xmark", Ink.muted).padding(.top, 2)
             }
         }
         .padding(.horizontal, 14)
-        .frame(height: Self.height)
+        .padding(.vertical, isAnswer ? 12 : 0)
+        .frame(minHeight: Self.height)
         .background(Ink.ground, in: shape)
         .overlay(shape.strokeBorder(Ink.hairline))
         .opacity(bar.state == .hidden ? 0 : 1)
@@ -40,10 +46,12 @@ struct BarView: View {
         .accessibilityLabel(label)
     }
 
+    private var isAnswer: Bool { if case .answer = bar.state { true } else { false } }
+
     private var shape: some InsettableShape { RoundedRectangle(cornerRadius: 12, style: .continuous) }
 
-    private func sign(_ name: String) -> some View {
-        Image(systemName: name).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.ink).frame(width: 16)
+    private func sign(_ name: String, _ color: Color = Ink.ink) -> some View {
+        Image(systemName: name).font(.system(size: 12, weight: .medium)).foregroundStyle(color).frame(width: 16)
     }
 
     private var label: String {
@@ -51,7 +59,7 @@ struct BarView: View {
         case .hidden: ""
         case .listening(let isScribe, _): isScribe ? "Scribe is listening" : "Listening"
         case .working: "Writing"
-        case .notice(let words, _, _): words
+        case .notice(let words, _, _), .answer(let words): words
         }
     }
 

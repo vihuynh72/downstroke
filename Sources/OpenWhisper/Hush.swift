@@ -2,6 +2,7 @@ import CoreAudio
 import Foundation
 
 /// Mutes the loudspeakers while somebody talks, so that music or a film does not get into their text, and brings the sound back.
+/// It also tells other apps that listen, so that they do not take what is dictated for themselves.
 @MainActor
 final class Hush {
     /// What it needs of an output device. Tests bring their own.
@@ -10,6 +11,10 @@ final class Hush {
         /// Nil where a device cannot be muted, as with many displays.
         var isMuted: (AudioDeviceID) -> Bool? = { Hush.isMuted($0) }
         var mute: (AudioDeviceID, Bool) -> Void = { Hush.mute($0, $1) }
+        /// "begin" or "end"
+        var tell: (String) -> Void = {
+            DistributedNotificationCenter.default().postNotificationName(.init("dev.vihuynh72.dictation.listening"), object: $0, deliverImmediately: true)
+        }
     }
 
     /// Whether the person wants it.
@@ -24,6 +29,7 @@ final class Hush {
     }
 
     func begin() {
+        speakers.tell("begin")
         guard defaults.object(forKey: Self.setting) as? Bool ?? true else { return }
         // Sound that the person has muted themselves stays muted afterwards.
         guard let device = speakers.current(), speakers.isMuted(device) == false else { return }
@@ -32,6 +38,7 @@ final class Hush {
     }
 
     func end() {
+        speakers.tell("end")
         guard let device = defaults.object(forKey: Self.key) as? Int else { return }
         defaults.removeObject(forKey: Self.key)
         speakers.mute(AudioDeviceID(device), false)

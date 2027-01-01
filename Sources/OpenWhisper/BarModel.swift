@@ -12,6 +12,8 @@ final class BarModel {
         case working(isScribe: Bool)
         /// One line about what went wrong, with a sign in front. A click on a button does something about it.
         case notice(String, sign: String, isButton: Bool = false)
+        /// What Scribe has to say to the person. Their text is not touched.
+        case answer(String)
     }
 
     private(set) var line = VoiceLine()

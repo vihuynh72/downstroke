@@ -10,7 +10,7 @@ final class Bar {
     /// A click on it, while it waits for one.
     var onClick = {}
     private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    private static let size = NSSize(width: 480, height: 56)
+    private static let width = 480.0
 
     init(meter: VoiceMeter) {
         model = BarModel(meter: meter)
@@ -18,21 +18,21 @@ final class Bar {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         // Above the Dock, and above an app that fills the screen.
         panel.level = .popUpMenu
-        panel.contentView = NSHostingView(rootView: BarView(bar: model).frame(width: Self.size.width, height: Self.size.height)
-            .onTapGesture { [weak self] in self?.onClick() })
+        panel.contentView = NSHostingView(rootView: BarView(bar: model).onTapGesture { [weak self] in self?.onClick() }.frame(maxWidth: .infinity, maxHeight: .infinity))
     }
 
     func show(_ state: BarModel.State) {
         model.state = state
         guard state != .hidden else { return panel.orderOut(nil) }
         panel.ignoresMouseEvents = switch state {
-        case .listening(_, _?), .notice(_, _, isButton: true): false
+        case .listening(_, _?), .notice(_, _, isButton: true), .answer: false
         default: true
         }
-        guard !panel.isVisible, let screen = NSScreen.main else { return }
-        // A Dock that is always there keeps its place.
-        panel.setFrame(NSRect(x: screen.frame.midX - Self.size.width / 2, y: screen.visibleFrame.minY,
-                              width: Self.size.width, height: Self.size.height), display: true)
+        // An answer is as high as its text, and everything else as the bar. A view of its own knows that at once.
+        let height = if case .answer = state { NSHostingView(rootView: BarView(bar: model)).fittingSize.height } else { BarView.height }
+        // It stays on the screen on which it came up. A Dock that is always there keeps its place.
+        guard let screen = panel.isVisible ? panel.screen : .main else { return }
+        panel.setFrame(NSRect(x: screen.frame.midX - Self.width / 2, y: screen.visibleFrame.minY, width: Self.width, height: height + 20), display: true)
         panel.orderFrontRegardless()
     }
 }

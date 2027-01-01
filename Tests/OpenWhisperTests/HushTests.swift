@@ -5,11 +5,11 @@ import Testing
 
 @MainActor @Suite final class HushTests {
     /// Two devices: 1 can be muted, 2 cannot.
-    private var current: AudioDeviceID = 1, muted: [AudioDeviceID: Bool] = [1: false]
+    private var current: AudioDeviceID = 1, muted: [AudioDeviceID: Bool] = [1: false], told: [String] = []
     private let defaults = UserDefaults(suiteName: "hush-\(UUID())")!
 
     private func hush() -> Hush {
-        Hush(speakers: .init(current: { self.current }, isMuted: { self.muted[$0] }, mute: { self.muted[$0] = $1 }), defaults: defaults)
+        Hush(speakers: .init(current: { self.current }, isMuted: { self.muted[$0] }, mute: { self.muted[$0] = $1 }, tell: { self.told.append($0) }), defaults: defaults)
     }
 
     @Test func theSoundIsOffWhileSomebodyTalks() {
@@ -18,6 +18,16 @@ import Testing
         #expect(muted[1] == true)
         hush.end()
         #expect(muted[1] == false)
+    }
+
+    /// Also when the sound stays on.
+    @Test func otherAppsHearWhenItBeginsAndEnds() {
+        defaults.set(false, forKey: Hush.setting)
+        let hush = hush()
+        told = []
+        hush.begin()
+        hush.end()
+        #expect(told == ["begin", "end"])
     }
 
     @Test func whoeverWantsMusicKeepsIt() {
