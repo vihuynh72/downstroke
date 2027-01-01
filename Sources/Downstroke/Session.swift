@@ -9,6 +9,8 @@ final class Session {
         var listener = Listener()
         var archive = Archive()
         var hush = Hush()
+        /// Lets the person hear that it listens now, or that it has stopped.
+        var chime: (_ isBeginning: Bool) -> Void = { _ in }
         /// What the bar says.
         var show: (BarModel.State) -> Void
         /// Where the cursor is.
@@ -42,6 +44,8 @@ final class Session {
         let opening: Task<Bool, Never>
     }
 
+    /// The talk whose beginning could be heard.
+    private var chimed: UUID?
     /// Ends the talk for the keys too, when it ends without them.
     var end: (KeySign) -> Void = { _ in }
     /// A new text stands in the history.
@@ -106,7 +110,14 @@ final class Session {
         })
         self.talk = talk
         Task {
-            try? await Task.sleep(for: shortcut)
+            // The sound says that somebody is heard from now on, and it comes before the loudspeakers are muted. A headset can need
+            // two seconds.
+            let pause = shortcut * 2 / 5
+            try? await Task.sleep(for: pause)
+            guard await talk.opening.value, self.talk?.id == talk.id else { return }
+            parts.chime(true)
+            chimed = talk.id
+            try? await Task.sleep(for: shortcut - pause)
             guard self.talk?.id == talk.id else { return }
             beSilent()
             parts.hush.begin()
@@ -170,10 +181,16 @@ final class Session {
     }
 
     private func hear(_ talk: Talk) async -> Heard {
-        let heard = await talk.opening.value ? await parts.listener.finish() : Heard()
-        // Somebody can have begun to talk again meanwhile.
+        let heard = await talk.opening.value ? await parts.listener.finish { [weak self] in await self?.hasClosed(talk) } : Heard()
         if self.talk == nil { parts.hush.end() }
         return heard
+    }
+
+    /// The microphone is closed, so nothing of this is heard. Somebody can have begun to talk again meanwhile.
+    private func hasClosed(_ talk: Talk) {
+        guard self.talk == nil else { return }
+        parts.hush.end()
+        if chimed == talk.id { parts.chime(false) }
     }
 
     private func write(_ heard: Heard, of talk: Talk, at place: Place, _ job: Task<ScribeJob, Never>? = nil) async {

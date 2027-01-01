@@ -82,6 +82,8 @@ extension Settings.Mac {
         settings.go(to: .all)
         try line("Open at login").act()
         #expect(try line("Open at login").end == .isOn(true) && isOn)
+        try line("Chime when it starts and stops").act()
+        #expect(try line("Chime when it starts and stops").end == .isOn(false))
         try line("Open at login").act()
         #expect(try line("Open at login").end == .isOn(false) && trouble.isEmpty)
         isAllowed = false
@@ -97,7 +99,7 @@ extension Settings.Mac {
         func press(_ keys: PanelModel.Key...) { keys.forEach { _ = settings.press($0) } }
         settings.go(to: .all)
         #expect(try line("Microphone").value == "Automatic")
-        press(.down, .down, .take)
+        press(.down, .down, .down, .take)
         #expect(settings.title == "Microphone" && settings.lines.map(\.name) == ["Automatic", "MacBook Air Microphone", "Studio Display Microphone"])
         press(.down, .down, .down, .take)
         #expect(defaults.string(forKey: InputDevice.setting) == "desk" && settings.lines.map(\.icon) == ["", "", "checkmark"])

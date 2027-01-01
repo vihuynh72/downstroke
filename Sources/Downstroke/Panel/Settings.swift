@@ -60,6 +60,7 @@ final class Settings {
     private var news = ""
     /// What the lines say. It is looked up when a page opens and when something has changed.
     private var isMuting = true
+    private var isChiming = true
     private var isOpening = false
     /// Nil for somebody who does not have it.
     private var isClosingWillow: Bool?
@@ -152,6 +153,7 @@ final class Settings {
 
     private func look() {
         (isMuting, isOpening) = (defaults.object(forKey: Hush.setting) as? Bool ?? true, mac.opensAtLogin())
+        isChiming = Chime.isWanted(in: defaults)
         isClosingWillow = mac.hasWillow() ? defaults.bool(forKey: Self.closesWillow) : nil
         (microphone, microphones) = (defaults.string(forKey: InputDevice.setting), mac.microphones())
         names.begin()
@@ -171,6 +173,7 @@ final class Settings {
         }
         var lines = [
             Line(icon: "speaker.slash", name: "Mute other sound while you talk", end: .isOn(isMuting)) { self.set(!self.isMuting, Hush.setting) },
+            Line(icon: "bell", name: "Chime when it starts and stops", end: .isOn(isChiming)) { self.set(!self.isChiming, Chime.setting) },
             Line(icon: "sunrise", name: "Open at login", end: .isOn(isOpening), act: openAtLogin),
         ]
         if let isClosingWillow {

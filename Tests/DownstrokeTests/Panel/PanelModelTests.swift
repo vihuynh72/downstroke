@@ -272,8 +272,8 @@ import Testing
         var hasLeft = false
         try await open(["b", "a"])
         panel.onLeave = { hasLeft = true }
-        for key in [PanelModel.Key.open, .settings, .down, .down] { _ = panel.press(key) }
-        #expect(panel.settings.page == .all && panel.settings.choice.id == 2 && chosen == "a" && panel.opened == nil)
+        for key in [PanelModel.Key.open, .settings, .down, .down, .down] { _ = panel.press(key) }
+        #expect(panel.settings.page == .all && panel.settings.choice.id == 3 && chosen == "a" && panel.opened == nil)
         #expect(heard.last == "Microphone, Automatic")
         // Escape goes back first, and then away.
         _ = panel.press(.leave)

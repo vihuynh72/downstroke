@@ -22,7 +22,7 @@ final class Dictating {
         var seen = Task { [String]() }
         var last = ""
         let session = Session(parts: .init(
-            listener: listener, archive: archive, show: bar.show,
+            listener: listener, archive: archive, chime: { [chime = Chime()] in if Chime.isWanted() { chime.play(isBeginning: $0) } }, show: bar.show,
             place: { await desk.place(sincePress: sincePress()) },
             tidied: { text, place in
                 names = Words().alikes(onScreen: await seen.value)

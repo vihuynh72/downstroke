@@ -42,6 +42,8 @@ private actor Reader: Hearing {
     /// Where the cursor is, what Scribe makes of an order, and what has taken the place of the text before it.
     private var place = Place(app: "Notes", bundle: "com.apple.Notes", window: "Ideas"), rewritten: [String] = []
     private var scribe: (String) async throws -> ScribeAnswer = { ScribeAnswer(kind: .write, text: $0) }, seen: [String] = []
+    /// What could be heard, and whether the loudspeakers were muted then.
+    private var chimes: [String] = []
     private var takesEscape = false, stands: [String] = []
 
     deinit { try? FileManager.default.removeItem(at: folder) }
@@ -58,7 +60,8 @@ private actor Reader: Hearing {
         let hush = Hush(speakers: .init(current: { 1 }, isMuted: { _ in self.muted }, mute: { self.muted = $1 }, tell: { _ in }),
                         defaults: UserDefaults(suiteName: "session-\(UUID())")!)
         let session = Session(parts: .init(
-            listener: Listener(parts: hearing), archive: archive, hush: hush, show: { self.shown.append($0) },
+            listener: Listener(parts: hearing), archive: archive, hush: hush,
+            chime: { self.chimes.append(($0 ? "up" : "down") + (self.muted ? ", muted" : "")) }, show: { self.shown.append($0) },
             place: { self.place },
             tidied: { text, _ in tidied(text) },
             fitted: { text, place in if case .text("so", _, _) = place.field { " " + text } else { text } },
@@ -105,7 +108,7 @@ private actor Reader: Hearing {
         session.take(.finish)
         #expect(shown.last == .working(isScribe: false))
         #expect(await soon { shown.last == .hidden })
-        #expect(written == ["hello there"] && !muted)
+        #expect(written == ["hello there"] && !muted && chimes == ["up", "down"])
         #expect(await archive.recent(9).map { "\($0.text), \($0.app)" } == ["hello there, Notes"])
     }
 
