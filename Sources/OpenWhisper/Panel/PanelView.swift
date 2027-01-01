@@ -64,13 +64,16 @@ struct PanelView: View {
             }
         } else if panel.rows == nil {
             Color.clear
-        } else if panel.words.isEmpty {
+        } else if panel.hasNothing {
             HStack(spacing: 8) {
                 Text("Hold")
                 Keycap(panel.talkKey())
                 Text("and talk")
             }
             .foregroundStyle(Ink.muted).accessibilityElement(children: .combine)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Or begin with what was dictated elsewhere.
+            .overlay(alignment: .top) { panel.settings.willow.map { LineView(line: $0, isChosen: true).padding(Self.inset) } }
         } else {
             Text("Nothing with these words. Try just one").foregroundStyle(Ink.muted)
         }
