@@ -2,8 +2,11 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-/// The keyboard: one tap to talk, one when you are done, and the text stands at the cursor. Nobody leaves the app they are in, and what
-/// was heard wrong can be put right with the same keyboard.
+/// The keyboard: one tap to talk, one when you are done, and the text stands at the cursor. What was heard wrong can be put right with the
+/// same keyboard.
+///
+/// It can listen in two ways. By itself, and then nobody leaves the app they are in, but iOS ends that when they do. Or through the app
+/// `Recorder`, which goes on in every other app until they say that they are done, and there the first time takes a look at the app.
 final class Keyboard: UIInputViewController {
     private let model = KeyboardModel()
     private lazy var microphone = WebMicrophone { [weak self] in self?.take($0) }
@@ -15,6 +18,8 @@ final class Keyboard: UIInputViewController {
     private let tap = UIImpactFeedbackGenerator(style: .soft)
     /// What was written last, so that it can be taken back.
     private var last = ""
+    /// What the app is writing down for this keyboard, and whether somebody has said that it is done.
+    private var talk: UUID?, isDone = false, isVisible = false, hasAnswered = false
     private var lastSpace = ContinuousClock.now, lastShift = ContinuousClock.now, isCancelled = false
 
     /// The view of a keyboard that may click.
@@ -37,9 +42,13 @@ final class Keyboard: UIInputViewController {
         ])
         host.didMove(toParent: self)
         model.onAct = { [weak self] in self?.act($0) }
-        model.onTalk = { [weak self] in self?.talk() }
+        model.onTalk = { [weak self] in self?.pressTalk() }
+        model.onDone = { [weak self] in self?.writeKept() }
         model.onCancel = { [weak self] in self?.cancel() }
         model.onUndo = { [weak self] in self?.undo() }
+        Line.hear(.said) { [weak self] _ in self?.follow() }
+        Line.hear(.pong) { [weak self] _ in self?.hasAnswered = true }
+        Line.hear(.level) { [weak self] in if self?.talk != nil { self?.model.hear(Float($0) / 9_000) } }
         // iOS knows how the people in their contacts are written.
         requestSupplementaryLexicon { [weak self] lexicon in
             let people = lexicon.entries.map(\.documentText)
@@ -62,13 +71,24 @@ final class Keyboard: UIInputViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        if model.startsAtOnce { begin() }
+        isVisible = true
+        guard !catchUp(), model.startsAtOnce else { return }
+        Task {
+            // Nobody wants to be taken to another app only because a keyboard has opened.
+            if Line.settings.staysOn, await isAppThere() { beginInApp() } else { beginHere() }
+        }
     }
 
-    /// The app in front goes away, and with it the place for the text.
+    /// The app in front goes away, and with it the place for the text. What the app writes down goes on, and what was heard here is kept.
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if model.state.isListening { end() }
+        isVisible = false
+        guard talk == nil, model.state.isListening else { return }
+        let id = UUID()
+        // At once, because iOS stops a keyboard soon after this.
+        if !speech.words.isEmpty { Line.tell(Line.Said(id: id, phase: .kept, words: speech.words), at: .said) }
+        isCancelled = true
+        microphone.stop()
     }
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
@@ -130,28 +150,125 @@ final class Keyboard: UIInputViewController {
 
     // MARK: - Talking
 
-    private func talk() { model.state.isListening ? end() : begin() }
-
-    private func cancel() {
-        isCancelled = true
-        end()
-    }
-
-    private func begin() {
+    private func pressTalk() {
+        if model.state.isListening { return end() }
         guard model.state != .working else { return }
         guard hasFullAccess else { return model.state = .trouble("Switch on “Allow Full Access” for Downstroke in Settings, Keyboards") }
+        // After a pause it goes on with what was said before.
+        let before = model.state == .kept ? model.words : ""
+        Line.settings.staysOn ? beginInApp(after: before) : beginHere(after: before)
+    }
+
+    private func beginHere(after before: String = "") {
+        guard hasFullAccess else { return }
         guard AVAudioApplication.shared.recordPermission == .granted else { return model.state = .trouble("Open Downstroke once and allow the microphone") }
         if let problem = speech.problem { return model.state = .trouble(problem) }
+        Line.clear(.said)
         tap.prepare()
-        (isCancelled, model.words) = (false, "")
+        (talk, isCancelled, model.words) = (nil, false, before)
         model.state = .opening
-        speech.begin(names: words.all + people) { [weak self] in self?.model.words = $0 }
+        speech.begin(names: words.all + people, after: before) { [weak self] in self?.model.words = $0 }
         microphone.start()
+    }
+
+    private func beginInApp(after before: String = "") {
+        let id = UUID()
+        (talk, isDone, model.words) = (id, false, before)
+        model.state = .opening
+        Line.clear(.said)
+        Line.tell(Line.Ask(id: id, what: .begin, names: Array((words.all + people).prefix(100)), before: before), at: .ask)
+        Task {
+            if await isAppThere() { return }
+            // It begins as soon as it is in front, and goes on when they are back.
+            guard await !AppLauncher.open(from: self), talk == id else { return }
+            (talk, model.state) = (nil, .trouble("Open Downstroke, tap Talk there, and come back"))
+        }
+    }
+
+    /// Whether the app runs and would hear somebody.
+    private func isAppThere() async -> Bool {
+        hasAnswered = false
+        Line.call(.ping)
+        for _ in 0..<30 where !hasAnswered { try? await Task.sleep(for: .milliseconds(10)) }
+        return hasAnswered
+    }
+
+    /// Somebody comes back, perhaps in another app, while the app listens or has something for them.
+    private func catchUp() -> Bool {
+        guard let said = Line.last(Line.Said.self, at: .said), said.at > .now - 12 * 3_600 else { return false }
+        talk = said.id
+        // Done was pressed somewhere else, so the text belongs here.
+        isDone = said.phase == .working || said.phase == .done
+        // After a while nobody expects it any more, so it is offered and not written.
+        if said.phase == .done, said.at < .now - 120 { keep(said) } else { follow() }
+        if said.phase == .listening || said.phase == .working {
+            Task {
+                // iOS may have ended the app. Then the words until there are all there is.
+                if await !isAppThere(), talk == said.id, isVisible { keep(said) }
+            }
+        }
+        return true
+    }
+
+    /// Shows how far the app is.
+    private func follow() {
+        guard isVisible, let talk else { return }
+        guard let said = Line.last(Line.Said.self, at: .said), said.id == talk else { return }
+        model.words = said.words
+        switch said.phase {
+        case .listening:
+            if model.state == .opening { tap.impactOccurred() }
+            model.state = .listening
+        case .working: model.state = .working
+        case .kept: keep(said)
+        case .done where isDone:
+            finish(said.words)
+        case .done: break
+        }
+    }
+
+    /// Offers the words. Without any there is nothing to go on with.
+    private func keep(_ said: Line.Said) {
+        guard said.words.isEmpty else { return (model.words, model.state) = (said.words, .kept) }
+        Line.clear(.said)
+        (talk, model.state) = (nil, said.why.isEmpty ? .idle : .trouble(said.why))
+    }
+
+    private func finish(_ heard: String) {
+        Line.clear(.said)
+        talk = nil
+        write(heard)
+        model.state = heard.isEmpty ? .trouble("I did not hear any words") : .idle
     }
 
     private func end() {
         guard model.state.isListening else { return }
-        microphone.stop()
+        guard let id = talk else { return microphone.stop() }
+        (isDone, model.state) = (true, .working)
+        tap.impactOccurred()
+        Line.tell(Line.Ask(id: id, what: .done), at: .ask)
+        let words = model.words
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            // The app is gone. What it has said last is still here.
+            if talk == id, isVisible, model.state == .working { finish(words) }
+        }
+    }
+
+    private func writeKept() {
+        if let talk { Line.tell(Line.Ask(id: talk, what: .cancel), at: .ask) }
+        finish(model.words)
+    }
+
+    private func cancel() {
+        isCancelled = true
+        if let id = talk {
+            Line.tell(Line.Ask(id: id, what: .cancel), at: .ask)
+            Line.clear(.said)
+            return (talk, model.state, model.words) = (nil, .idle, "")
+        }
+        if model.state.isListening { return microphone.stop() }
+        (model.state, model.words) = (.idle, "")
     }
 
     private func take(_ event: WebMicrophone.Event) {
