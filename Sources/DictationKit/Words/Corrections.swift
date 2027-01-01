@@ -6,11 +6,13 @@ extension SoundAlikes {
         public let name: String
         /// What stood there instead. Nil when that says nothing about the next time.
         public let misheard: String?
+        /// Whether once is enough. An everyday word can also be a change of mind or a typing mistake.
+        public let isSure: Bool
     }
 
     /// The names that somebody has put right in a text by hand: what stands there now instead of something that sounds alike.
     /// Whatever else they have changed says nothing about names, and a text that they wrote anew says nothing at all.
-    /// Ask the same names that the text was written with, and only once nobody types any more: half a word is no name.
+    /// Ask only once nobody types any more, because half a word is no name, and learn what comes back only once for each text.
     public func learned(from typed: String, to now: String) -> [Correction] {
         let old = typed.split(whereSeparator: \.isWhitespace).map(String.init), new = now.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !old.isEmpty, old.count <= 2000, new.count <= 4000 else { return [] }
@@ -26,8 +28,9 @@ extension SoundAlikes {
         guard old.count <= 3 || Int(same[0]) * 5 >= old.count * 2 else { return [] }
         var found: [Correction] = [], i = 0, j = 0, start = (0, 0)
         func compare() {
-            guard (1...3).contains(i - start.0), (1...3).contains(j - start.1), let correction = correction(of: old[start.0..<i], to: start.1..<j, of: new),
-                  !found.contains(where: { $0.name == correction.name }) else { return }
+            guard (1...3).contains(i - start.0), (1...3).contains(j - start.1) else { return }
+            let wide = widened(start.0..<i, of: old, start.1..<j, of: new).flatMap { correction(of: old[$0], to: $1, of: new, isWide: true) }
+            guard let correction = wide ?? correction(of: old[start.0..<i], to: start.1..<j, of: new), !found.contains(where: { $0.name == correction.name }) else { return }
             found.append(correction)
         }
         while i < old.count, j < new.count {
@@ -46,27 +49,37 @@ extension SoundAlikes {
         return Array(found.prefix(5))
     }
 
-    private func correction(of wrong: ArraySlice<String>, to place: Range<Int>, of words: [String]) -> Correction? {
-        func bare(_ words: ArraySlice<String>) -> String {
-            let text = words.joined(separator: " ").trimmingCharacters(in: .punctuationCharacters)
-            return text.hasSuffix("'s") || text.hasSuffix("’s") ? String(text.dropLast(2)) : text
+    /// With the words beside it that belong to the name. "Clock code" for Claude Code says more than "clock".
+    private func widened(_ wrong: Range<Int>, of old: [String], _ right: Range<Int>, of new: [String]) -> (Range<Int>, Range<Int>)? {
+        for (before, behind) in [(0, 1), (1, 0), (0, 2), (1, 1), (2, 0)] {
+            let a = wrong.lowerBound - before..<wrong.upperBound + behind, b = right.lowerBound - before..<right.upperBound + behind
+            guard a.lowerBound >= 0, b.lowerBound >= 0, a.upperBound <= old.count, b.upperBound <= new.count, new[b].dropLast().allSatisfy({ $0.last!.isLetter }) else { continue }
+            let beside = Array(zip(a.prefix(before), b.prefix(before))) + zip(a.suffix(behind), b.suffix(behind))
+            guard beside.allSatisfy({ Self.letters(old[$0]) == Self.letters(new[$1]) }) else { continue }
+            // The person has given it a capital letter as well, or the whole name is on the list.
+            if names.contains(where: { $0.name == Self.bare(new[b]).text }) || beside.count == 1 && beside.allSatisfy({ old[$0] == old[$0].lowercased() && new[$1].first!.isUppercase }) { return (a, b) }
         }
-        let heard = bare(wrong), name = bare(words[place]), old = Self.letters(heard), new = Self.letters(name), a = Self.sound(of: heard), b = Self.sound(of: name)
+        return nil
+    }
+
+    private func correction(of wrong: ArraySlice<String>, to place: Range<Int>, of words: [String], isWide: Bool = false) -> Correction? {
+        let heard = Self.bare(wrong).text, name = Self.bare(words[place]).text, old = Self.letters(heard), new = Self.letters(name), a = Self.sound(of: heard), b = Self.sound(of: name)
         let parts = Self.parts(of: name), said = Self.parts(of: heard)
         // 2027 instead of 2026 is no name.
         guard name.count(where: \.isLetter) >= 3, old.filter(\.isNumber) == new.filter(\.isNumber), old != new || wrong.count != place.count,
-              !parts.contains(where: { CommonWords.small.contains($0.lowercased()) }) else { return nil }
+              isWide || !parts.contains(where: { CommonWords.small.contains($0.lowercased()) }) else { return nil }
         // Nobody knows the word, or somebody has given it a capital letter, or macOS knows somebody of that name.
-        let isAtTheStart = place.lowerBound == 0 || ".?!".contains(words[place.lowerBound - 1].last!)
-        let hasCapital = Self.hasCapital(parts, isAtTheStart: isAtTheStart)
+        let isAtTheStart = place.lowerBound == 0 || ".?!".contains(words[place.lowerBound - 1].last!), hasCapital = Self.hasCapital(parts, isAtTheStart: isAtTheStart)
         let around = words[max(0, place.lowerBound - 5)..<min(words.count, place.upperBound + 5)].joined(separator: " ")
-        let isSomebody = Grammar.tags(of: around).contains { $0.tag == .personalName && $0.word == name.lowercased() }
-        guard isSomebody || parts.contains(where: { !isKnown($0.lowercased()) }) || hasCapital && !Self.hasCapital(said, isAtTheStart: isAtTheStart) else { return nil }
+        guard isWide || parts.contains(where: { !isKnown($0.lowercased()) }) || hasCapital && (a == b || !Self.hasCapital(said, isAtTheStart: isAtTheStart))
+            || Grammar.tags(of: around).contains(where: { $0.tag == .personalName && $0.word == name.lowercased() }) else { return nil }
         // Tuesday and Thursday sound alike as well. But both are names, so that was a change of mind, and so is Swift and SwiftUI.
         let isAName = names.contains { $0.name == heard } || said.count == 1 && isKnown(heard) && !isKnown(heard.lowercased())
-        guard a == b || !isAName && a.first == b.first && Self.distance(a, b) * 3 <= max(a.count, b.count) && !old.hasPrefix(new) && !new.hasPrefix(old) else { return nil }
-        // An everyday word that became one in small letters can be a typing mistake, so that has to happen twice.
-        let isCertain = isSomebody || hasCapital || said.contains { !isKnown($0.lowercased()) } || names.contains { $0.name == name }
-        return Correction(name: name, misheard: isAName || !isCertain || old == new || said.allSatisfy(CommonWords.contains) ? nil : heard)
+        guard a == b || !isAName && (isWide || a.first == b.first) && Self.distance(a, b) * 3 <= max(a.count, b.count) && !old.hasPrefix(new) && !new.hasPrefix(old) else { return nil }
+        // Without "because", "becuase" is a typing mistake, and "of course" needs its "course".
+        let saysNothing = said.allSatisfy { said.count > 1 ? CommonWords.small.contains($0.lowercased()) : CommonWords.contains($0) }
+        guard hasCapital || !saysNothing else { return nil }
+        let isNoWord = said.contains { !isKnown($0) && !isKnown($0.lowercased()) }, isListed = names.contains { $0.name == name }
+        return Correction(name: name, misheard: old == new || saysNothing ? nil : heard, isSure: isNoWord || said.count > 1 && (isListed || !isWide))
     }
 }

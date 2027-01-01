@@ -2,15 +2,17 @@
 import Testing
 
 @Suite struct CorrectionsTests {
-    /// Whoever puts a name right by hand need not say it again.
+    /// What has a question mark counts only after the second time, because it can be a change of mind or a typing mistake.
     @Test(arguments: [
-        // Quinn can also be somebody else.
-        ("Put it into Cogni and ask Quinn about it.", "Put it into Cognee and ask Quynh about it.", ["Cognee: Cogni", "Quynh"]),
+        ("Put it into Cogni and ask Quinn about it.", "Put it into Cognee and ask Quynh about it.", ["Cognee: Cogni", "Quynh: Quinn?"]),
         ("The Parade F site is down.", "Hello! The Paradev site is down. Bye.", ["Paradev: Parade F"]),
         ("Send them to B. Larson.", "Send them to Bo Larsen.", ["Bo Larsen: B. Larson"]),
-        ("Ask clock about it.", "Ask Claude about it!", ["Claude: clock"]),
         ("It runs on for sell.", "It runs on Vercel.", ["Vercel: for sell"]),
-        ("Ask course about it.", "Ask Kors about it.", ["Kors"]),
+        ("Ask clock about it.", "Ask Claude about it!", ["Claude: clock?"]), ("Look at the next section again.", "Look at the next secton again.", ["secton: section?"]),
+        // Together with its neighbour it is clear, if the list knows the name.
+        ("Ask clock code about it.", "Ask Claude Code about it.", ["Claude Code: clock code"]), ("We use right data.", "We use Bright Data.", ["Bright Data: right data?"]),
+        // "Of course" needs its "course".
+        ("Ask course about it.", "Ask Kors about it.", ["Kors"]), ("It works because it is small.", "It works becuase it is small.", []),
         ("Is there a way to get their car?", "Is their a way to get there car?", []),
         ("We meet at three.", "We meet at four, and Marisol comes too.", []),
         // Another day, another number, more of the same name, and a name that only belongs to somebody now.
@@ -19,18 +21,8 @@ import Testing
         ("It rains.", "Something else is here now.", []), ("It rains.", "", []), ("", "Cognee", []),
         ("Put it into Cognee.", "Put it into Cognee", []),
     ] as [(String, String, [String])]) func learnsFromWhatThePersonPutsRight(typed: String, now: String, names: [String]) {
-        #expect(written(SoundAlikes([], isKnown: SoundAlikesTests.isKnown).learned(from: typed, to: now)) == names)
-    }
-
-    private func written(_ corrections: [SoundAlikes.Correction]) -> [String] {
-        corrections.map { correction in correction.misheard.map { "\(correction.name): \($0)" } ?? correction.name }
-    }
-
-    /// A word in small letters that nobody knows can be a name or a typing mistake. So its first correction only puts it on the list.
-    @Test func believesASmallWordTheSecondTime() {
-        let (typed, now) = ("Look at the next section again.", "Look at the next secton again.")
-        #expect(written(SoundAlikes([], isKnown: SoundAlikesTests.isKnown).learned(from: typed, to: now)) == ["secton"])
-        #expect(written(SoundAlikes(["secton"], isKnown: SoundAlikesTests.isKnown).learned(from: typed, to: now)) == ["secton: section"])
+        let found = SoundAlikes(["Claude Code"], isKnown: SoundAlikesTests.isKnown).learned(from: typed, to: now)
+        #expect(found.map { one in one.misheard.map { "\(one.name): \($0)\(one.isSure ? "" : "?")" } ?? one.name } == names)
     }
 
     @Test func learnsNothingFromANewTextAndAtMostFiveNamesFromOne() {

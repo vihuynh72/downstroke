@@ -1,7 +1,7 @@
 import Foundation
 
 /// The names and words this person uses, one on each line of a text file that they can read and change. Behind a colon stands how
-/// a name was written wrong before: "Claude: clock, clot".
+/// a name was written wrong before: "Claude: clot, clock?". What has a question mark happened only once, and does not count yet.
 public struct Words: Sendable {
     public var file: URL
 
@@ -21,8 +21,8 @@ public struct Words: Sendable {
         write(lines.filter { Self.parsed($0)?.name != name })
     }
 
-    /// What is there already changes nothing.
-    public func learn(_ name: String, misheard: String? = nil) {
+    /// What is there already changes nothing. A spelling that is not sure counts once it is learned for the second time.
+    public func learn(_ name: String, misheard: String? = nil, isSure: Bool = true) {
         // An app may put the list into what it asks a model, so nothing that reads like an order may get in.
         func isFit(_ text: String) -> Bool {
             text.count <= 40 && text.split(separator: " ").count <= 4 && text.allSatisfy { $0.isLetter || $0.isNumber || " -'.&+".contains($0) }
@@ -32,10 +32,12 @@ public struct Words: Sendable {
         let words = lines.map(Self.parsed), spelling = misheard.flatMap { new in isFit(new) && !words.contains { isSame($0?.name ?? "", new) } ? new : nil }
         if let i = words.firstIndex(where: { isSame($0?.name ?? "", name) }), let word = words[i] {
             guard let spelling, !word.misheard.contains(where: { isSame($0, spelling) }) else { return }
-            lines[i] = "\(word.name): \((word.misheard + [spelling]).joined(separator: ", "))"
+            let isSecond = word.once.contains { isSame($0, spelling) }
+            let once = word.once.filter { !isSame($0, spelling) } + (isSure || isSecond ? [] : [spelling]), misheard = word.misheard + (isSure || isSecond ? [spelling] : [])
+            lines[i] = "\(word.name): \((misheard + once.map { "\($0)?" }).joined(separator: ", "))"
         } else {
             while lines.last?.isEmpty == true { lines.removeLast() }
-            lines.append(spelling.map { "\(name): \($0)" } ?? name)
+            lines.append(spelling.map { "\(name): \($0)\(isSure ? "" : "?")" } ?? name)
         }
         write(lines)
     }
@@ -51,9 +53,10 @@ public struct Words: Sendable {
         try? (lines + (lines.last?.isEmpty == false ? [""] : [])).joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
     }
 
-    private static func parsed(_ line: String) -> (name: String, misheard: [String])? {
+    private static func parsed(_ line: String) -> (name: String, misheard: [String], once: [String])? {
         let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
         guard !parts[0].isEmpty else { return nil }
-        return (parts[0], parts.dropFirst().flatMap { $0.split(separator: ",") }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+        let spellings = parts.dropFirst().flatMap { $0.split(separator: ",") }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return (parts[0], spellings.filter { !$0.hasSuffix("?") }, spellings.filter { $0.hasSuffix("?") }.map { String($0.dropLast()) })
     }
 }
