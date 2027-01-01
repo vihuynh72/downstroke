@@ -23,7 +23,9 @@ public struct SoundAlikes: Sendable {
             let spellings = words.reduce([""]) { starts, word in
                 starts.flatMap { start in ([word] + (misheard[word] ?? [])).map { start + Self.letters($0) } }
             }
-            return Name(name: name, letters: letters, sound: Self.sound(of: name), words: words.count,
+            // An abbreviation is said letter by letter, so its sound says nothing: "ask" is not ASGC.
+            let isSpelledOut = !name.contains(where: \.isLowercase)
+            return Name(name: name, letters: letters, sound: isSpelledOut ? [] : Self.sound(of: name), words: words.count,
                         misheard: Set(spellings + (misheard[name] ?? []).map(Self.letters)).subtracting([letters]), isGuess: isGuess)
         }
         // Most people are called by one of their names.

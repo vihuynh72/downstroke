@@ -41,6 +41,11 @@ import Testing
         #expect(SoundAlikes(["Claude"], isKnown: Self.isKnown).corrected(heard) == meant)
     }
 
+    @Test func anAbbreviationIsOnlyFoundByItsLetters() {
+        let names = SoundAlikes(["ASGC OS", "RCC"], misheard: ["RCC": ["RTC"]], isKnown: { !["asgc", "rcc", "rtc", "Arkk", "arkk"].contains($0) })
+        #expect(names.corrected("Can ask do that? Tell ask that Arkk and rcc met at the RTC.") == "Can ask do that? Tell ask that Arkk and RCC met at the RCC.")
+    }
+
     private let misheard = SoundAlikes(["Claude", "Claude Code", "Claude in Chrome", "ElevenLabs", "em dashes", "SubQ", "Archie", "Bright Data", "Google Cloud", "Resend"], misheard: [
         "Claude": ["clock", "cloud", "Klohd"], "Claude in Chrome": ["clot in Chrome"], "ElevenLabs": ["11 lab", "11 labs", "11eleven"], "em dashes": ["M dashes"], "SubQ": ["sub-Qs"],
         "Archie": ["RG"], "Bright Data": ["right data"],
