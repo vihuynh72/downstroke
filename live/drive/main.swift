@@ -1,0 +1,19 @@
+import AppKit
+
+setbuf(stdout, nil)
+try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+let wanted = CommandLine.arguments.dropFirst()
+/// What the bar shows all the time.
+let watch = BarWatch()
+for name in wanted {
+    guard let test = cases[name] else { note("there is no case \(name)"); continue }
+    current = name
+    title(name)
+    test()
+    sheet(name)
+    note("the app \(isAlive ? "lives, \(memory()) MB" : "is not running")")
+}
+title("the end")
+for failure in failures { note("WRONG  \(failure)") }
+note("\(failures.count) wrong")
+exit(0)

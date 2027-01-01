@@ -1,0 +1,36 @@
+name: Live
+
+on:
+  push:
+    branches: [try-live]
+
+concurrency:
+  group: live
+  cancel-in-progress: true
+
+jobs:
+  live:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/models
+          key: models-1
+      - id: app
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: app-${{ hashFiles('Sources/**', 'Package.resolved', 'build.sh') }}
+      - run: live/setup.sh
+      - if: steps.app.outputs.cache-hit != 'true'
+        run: ./build.sh 2>&1 | tail -5
+      - run: live/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live
+          path: out

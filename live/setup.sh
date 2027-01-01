@@ -1,0 +1,17 @@
+#!/bin/bash
+# Gives this machine a microphone that hears what it plays, and the settings that the app expects.
+ls /Library/Audio/Plug-Ins/HAL
+[ -d /Library/Audio/Plug-Ins/HAL/BlackHole2ch.driver ] || brew install --cask blackhole-2ch 2>&1 | tail -3
+command -v SwitchAudioSource || brew install switchaudio-osx 2>&1 | tail -3
+sudo killall coreaudiod; sleep 3
+SwitchAudioSource -a
+SwitchAudioSource -s "BlackHole 2ch" -t input; SwitchAudioSource -s "BlackHole 2ch" -t output; SwitchAudioSource -s "BlackHole 2ch" -t system
+osascript -e 'set volume output volume 100'; osascript -e 'get volume settings'
+# "Do Nothing", as the app asks for.
+defaults write com.apple.HIToolbox AppleFnUsageType -int 0
+defaults write dev.vihuynh72.dictation mutesOtherSound -bool false
+# macOS would offer to open what was open before.
+defaults write com.apple.TextEdit NSQuitAlwaysKeepsWindows -bool false
+# The model from the last time.
+if [ -d ~/models ]; then mkdir -p ~/Library/Application\ Support/openwhisper && cp -R ~/models ~/Library/Application\ Support/openwhisper/models && du -sh ~/models; fi
+true
