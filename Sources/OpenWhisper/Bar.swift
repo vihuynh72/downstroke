@@ -25,8 +25,10 @@ final class Bar {
     func show(_ state: BarModel.State) {
         model.state = state
         guard state != .hidden else { return panel.orderOut(nil) }
-        // Only hands-free there is something to click on.
-        if case .listening(_, _?) = state { panel.ignoresMouseEvents = false } else { panel.ignoresMouseEvents = true }
+        panel.ignoresMouseEvents = switch state {
+        case .listening(_, _?), .notice(_, _, isButton: true): false
+        default: true
+        }
         guard !panel.isVisible, let screen = NSScreen.main else { return }
         // A Dock that is always there keeps its place.
         panel.setFrame(NSRect(x: screen.frame.midX - Self.size.width / 2, y: screen.visibleFrame.minY,
