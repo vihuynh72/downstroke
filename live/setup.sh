@@ -10,8 +10,11 @@ osascript -e 'set volume output volume 100'; osascript -e 'get volume settings'
 # "Do Nothing", as the app asks for.
 defaults write com.apple.HIToolbox AppleFnUsageType -int 0
 defaults write dev.vihuynh72.dictation mutesOtherSound -bool false
+grep -qw code live/cases.txt && brew install --cask visual-studio-code 2>&1 | tail -1
 # macOS would offer to open what was open before.
 defaults write com.apple.TextEdit NSQuitAlwaysKeepsWindows -bool false
+# A light desk, so that the bar can be seen on it.
+osascript -e 'tell application "System Events" to tell every desktop to set picture to "/System/Library/Desktop Pictures/Solid Colors/Silver.png"'
 # The model from the last time.
 if [ -d ~/models ]; then mkdir -p ~/Library/Application\ Support/openwhisper && cp -R ~/models ~/Library/Application\ Support/openwhisper/models && du -sh ~/models; fi
 true

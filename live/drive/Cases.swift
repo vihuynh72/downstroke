@@ -2,7 +2,11 @@ import AppKit
 import AVFoundation
 import Carbon.HIToolbox
 
-let cases: [String: () -> Void] = ["facts": facts, "first": first, "second": second]
+let cases: [String: () -> Void] = [
+    "facts": facts, "first": first, "start": start, "second": second, "middle": middle, "free": free, "escape": escape, "terminal": terminal, "chrome": chrome, "safari": safari,
+    "long": long, "elsewhere": elsewhere, "again": again, "panel": panelCase, "scribe": scribe, "many": many, "few": few,
+    "copying": copying, "ends": ends, "mute": mute, "sound": sound, "allow": allow, "code": code, "full": full,
+]
 
 // MARK: - What everything needs
 
@@ -72,6 +76,13 @@ func first() {
     dictate("This is the first sentence that I dictate on this Mac.", limit: 300)
     checkClipboard("what I had copied")
     picture("the first sentence")
+}
+
+/// Only starts it, for the cases behind this one.
+func start() {
+    startApp()
+    until(300) { barWords() == "" }
+    wait(3)
 }
 
 func second() {

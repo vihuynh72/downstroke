@@ -1,0 +1,35 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Fields</title>
+<style>body{font:16px sans-serif;margin:24px;max-width:720px} textarea,input,[contenteditable]{display:block;width:100%;box-sizing:border-box;margin:6px 0 18px;padding:8px;border:1px solid #888;font:16px sans-serif} textarea,[contenteditable]{min-height:70px}</style>
+<label>A textarea<textarea id="t" placeholder="Write something here"></textarea></label>
+<label>One line<input id="i" placeholder="Search"></label>
+<label>A password<input id="p" type="password"></label>
+<div>Editable<div id="c" contenteditable="true"></div></div>
+<div>An editor as chats have it<div id="m"></div></div>
+<button id="b">A button</button>
+<script>
+const tab = new URLSearchParams(location.search).get('tab') || '1', keys = [], pastes = []; document.title = 'Fields ' + tab;
+const $ = id => document.getElementById(id);
+addEventListener('keydown', e => keys.push(e.key), true);
+addEventListener('paste', e => pastes.push(e.target.id), true);
+let editor;
+/// Empties everything and gives one field the keyboard.
+function begin(id, text = '') {
+  keys.length = pastes.length = 0;
+  for (const x of ['t', 'i', 'p']) $(x).value = ''; $('c').innerHTML = '';
+  if (editor) editor.commands.clearContent();
+  if (id == 'm') { editor.commands.setContent(text); editor.commands.focus('end'); return 'ok'; }
+  if (id == 'c') { $('c').innerHTML = text; $('c').focus(); const r = document.createRange(); r.selectNodeContents($('c')); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); return 'ok'; }
+  $(id).focus(); if ('value' in $(id) && id != 'b') { $(id).value = text; $(id).setSelectionRange?.(text.length, text.length); } return 'ok';
+}
+const text = id => id == 'm' ? editor.getText() : id == 'c' ? $('c').innerText : $(id).value;
+(async () => { for (;;) { try {
+  const what = await (await fetch('/next?tab=' + tab)).json(); if (!what) continue;
+  let value; try { value = await (0, eval)(what.js) } catch (e) { value = 'error: ' + e }
+  await fetch('/done', { method: 'POST', body: JSON.stringify({ id: what.id, value: value ?? null }) });
+} catch { await new Promise(r => setTimeout(r, 200)) } } })();
+</script>
+<script type="module">
+  import { Editor } from 'https://esm.sh/@tiptap/core@2.11.5'; import StarterKit from 'https://esm.sh/@tiptap/starter-kit@2.11.5';
+  import Placeholder from 'https://esm.sh/@tiptap/extension-placeholder@2.11.5';
+  editor = new Editor({ element: document.getElementById('m'), extensions: [StarterKit, Placeholder.configure({ placeholder: 'How can I help you?' })] });
+</script></html>

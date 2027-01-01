@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+# Speaks like Claude Code, and answers by a few words in what was said. What it gets is written down.
+import json, os, re, sys, time, threading
+log = open(os.environ.get('CLAUDE_LOG', os.path.expanduser('~/claude.log')), 'a', buffering=1)
+def say(x): sys.stdout.write(json.dumps(x) + '\n'); sys.stdout.flush()
+def event(kind, **more): say({'type': 'stream_event', 'event': {'type': kind, **more}})
+log.write(f'--- started {os.getpid()} {sys.argv[1:4]}\n')
+looks = 0
+for line in sys.stdin:
+    message = json.loads(line)
+    if message.get('type') == 'control_request': say({'type': 'result', 'is_error': True, 'result': 'Interrupted.'}); continue
+    whole = ''.join(part.get('text', '') for part in message['message']['content'])
+    said = re.search(r'<said (\w+)>\n(.*?)\n</said \1>', whole, re.S); said = said.group(2) if said else ''
+    log.write(f'[{os.getpid()}] {whole if said else whole[:60]}\n\n')
+    say({'type': 'system', 'subtype': 'init', 'apiKeySource': 'none'})
+    looks += 1; time.sleep(1.2 if looks == 1 else 0.5)
+    order = said.lower()
+    if not said: answer = 'ready'
+    elif 'slow' in order: answer = 'write\nThis one took its time.'; time.sleep(5)
+    elif 'shorter' in order: answer = 'replace\nSee you at five.'
+    elif 'list' in order: answer = 'write\n- bread\n- milk\n- two lemons'
+    elif re.match(r'(what|when|who|how)', order): answer = 'answer\nIt is the word for a small boat with one sail. Sailors used it on lakes, and today it is mostly seen in old pictures.'
+    else: answer = "write\nI'll be ten minutes late, but I have the tickets."
+    event('message_start')
+    for piece in re.findall(r'.{1,12}', answer, re.S): event('content_block_delta', delta={'type': 'text_delta', 'text': piece}); time.sleep(0.03)
+    event('message_delta', delta={'stop_reason': 'end_turn'})
+    say({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': answer}]}}); say({'type': 'result', 'is_error': False, 'result': answer})

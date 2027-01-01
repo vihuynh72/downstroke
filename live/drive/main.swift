@@ -16,4 +16,6 @@ for name in wanted {
 title("the end")
 for failure in failures { note("WRONG  \(failure)") }
 note("\(failures.count) wrong")
+if isAlive { kill(pid, SIGKILL) }
+shell("pkill -x TextEdit; pkill -x Terminal; pkill -x Safari; pkill -x 'Google Chrome'; pkill -f live/serve.py")
 exit(0)
