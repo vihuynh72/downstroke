@@ -14,6 +14,14 @@ final class BarModel {
         case notice(String, sign: String, isButton: Bool = false)
         /// What Scribe has to say to the person. Their text is not touched.
         case answer(String)
+
+        /// Whether a click means something here.
+        var takesClicks: Bool {
+            switch self {
+            case .listening(_, _?), .notice(_, _, isButton: true), .answer: true
+            default: false
+            }
+        }
     }
 
     private(set) var line = VoiceLine()

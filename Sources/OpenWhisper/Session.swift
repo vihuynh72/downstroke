@@ -45,6 +45,9 @@ final class Session {
     /// A new text stands in the history.
     var onText = {}
 
+    /// While macOS prepares the speech model, a text can take a minute. Nobody should think that it is lost.
+    var isGettingReady = false { didSet { if !wanted.isEmpty { show() } } }
+
     /// What is shorter than this, in seconds, was a slip and is not worth keeping.
     var shortest = 2.0
     /// How long the person gets to read a line.
@@ -58,8 +61,8 @@ final class Session {
     private var wanted: [UUID: Mode] = [:]
     /// Scribe at work.
     private var scribing: Task<ScribeAnswer, Error>?
-    /// What the bar says to the person, and what takes it away after a while.
-    private var said: BarModel.State?, saying: Task<Void, Never>?
+    /// What the bar says to the person and for how long, and what takes it away after that.
+    private var said: (state: BarModel.State, time: Duration)?, saying: Task<Void, Never>?
 
     init(parts: Parts) { self.parts = parts }
 
@@ -212,35 +215,40 @@ final class Session {
 
     private func tell(_ line: String, sign: String) { tell(.notice(line, sign: sign), for: patience) }
 
-    /// Says something in the bar for a while. Whoever talks meanwhile sees that they are heard.
+    /// Says something in the bar for a while.
     private func tell(_ state: BarModel.State, for time: Duration) {
-        saying?.cancel()
-        said = state
-        parts.show(state)
-        parts.takesEscape(needsEscape)
-        saying = Task {
-            try? await Task.sleep(for: time)
-            guard !Task.isCancelled else { return }
-            beSilent()
-            show()
-        }
+        beSilent()
+        said = (state, time)
+        show()
     }
 
     /// Escape is for the one who talks, waits for a text or reads an answer.
     private var needsEscape: Bool {
-        if case .answer = said { true } else { talk != nil || !wanted.isEmpty }
+        if case .answer = said?.state { true } else { talk != nil || !wanted.isEmpty }
     }
 
     private func beSilent() {
         saying?.cancel()
-        said = nil
+        (said, saying) = (nil, nil)
     }
 
     private func show() {
         parts.takesEscape(needsEscape)
+        // Whoever talks sees that they are heard. What came meanwhile waits for them, and its time begins when it can be read.
         if let talk { return parts.show(.listening(isScribe: talk.mode == .scribe, since: talk.isHandsFree ? talk.start : nil)) }
-        guard said == nil else { return }
-        parts.show(wanted.isEmpty ? .hidden : .working(isScribe: wanted.values.contains(.scribe)))
+        if let said {
+            parts.show(said.state)
+            saying = saying ?? Task {
+                try? await Task.sleep(for: said.time)
+                guard !Task.isCancelled else { return }
+                beSilent()
+                show()
+            }
+        } else if wanted.isEmpty {
+            parts.show(.hidden)
+        } else {
+            parts.show(isGettingReady ? .notice("Getting the speech model ready. Your words are kept", sign: "hourglass") : .working(isScribe: wanted.values.contains(.scribe)))
+        }
     }
 }
 
