@@ -1,16 +1,26 @@
 import AppKit
+import DictationKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
+    private let archive = Archive()
+    private lazy var panel = Panel(model: PanelModel(archive: archive))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = Self.icon
-        let menu = NSMenu()
-        menu.addItem(withTitle: "Quit openwhisper", action: #selector(NSApplication.terminate), keyEquivalent: "q")
-        item.menu = menu
+        item.button?.target = self
+        item.button?.action = #selector(togglePanel)
         statusItem = item
+    }
+
+    @objc private func togglePanel() { panel.toggle(under: statusItem?.button) }
+
+    /// A full menu bar hides the sign. Whoever opens the app once more wants to see something.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        panel.open(under: statusItem?.button)
+        return false
     }
 
     /// A word being written, without letters: three strokes on a line, and the cursor behind them.
