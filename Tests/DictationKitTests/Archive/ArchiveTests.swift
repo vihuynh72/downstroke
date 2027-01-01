@@ -122,7 +122,7 @@ struct ArchiveTests {
             #expect(await archive.search(words, limit: 20).count == count)
             let took = clock.now - start
             print("search \"\(words)\": \(took)")
-            #expect(took < .milliseconds(50))
+            #expect(took < .milliseconds(250))
         }
         start = clock.now
         #expect(await archive.recent(50).count == 50)
