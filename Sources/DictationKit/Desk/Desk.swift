@@ -212,6 +212,8 @@ public actor Desk {
     /// Two terminals, two tabs or two chats can share a window, so the field decides where the app names it.
     private func isElsewhere(_ now: Spot, than place: Place, _ old: Place.Element?, isTouched: Bool) -> Bool {
         if now.place.isElsewhere(than: place) { return true }
+        // A chat can keep its field when another one is opened. Alone a page only gives itself a new address.
+        if isTouched, let here = now.place.page, let there = place.page, (here.host(), here.path()) != (there.host(), there.path()) { return true }
         // An app that names the same field anew with every question says nothing by that.
         guard let old, let field = now.field, field != old, reader.look().field == field else { return false }
         // Many web pages build their field anew by themselves, and then the old one is gone.

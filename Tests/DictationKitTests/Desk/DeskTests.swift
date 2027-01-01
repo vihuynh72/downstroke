@@ -269,6 +269,23 @@ extension NSPasteboard {
         #expect(app.text == "Hello.")
     }
 
+    /// The field of a chat can stay when another one is opened.
+    @Test func neverWritesIntoAnotherPageWithTheSameField() async throws {
+        app.place.page = URL(string: "https://example.com/chat/1?x=1#end")
+        let desk = desk(), place = await desk.place()
+        app.place.page = URL(string: "https://example.com/chat/1")
+        try await desk.insert("One.", at: place)
+        for page in ["https://example.com/chat/2", "https://example.org/chat/1"] {
+            app.place.page = URL(string: page)
+            await #expect(throws: DeskError.elsewhere) { try await desk.insert("Two.", at: place) }
+            // A new chat gets an address of its own by itself.
+            try await desk.insert("+", at: place, sincePress: .seconds(900))
+        }
+        app.place.page = nil
+        try await desk.insert("Three.", at: place)
+        #expect(app.text == "One.++Three.")
+    }
+
     @Test func anAppThatNamesItsFieldAnewEveryTimeSaysNothingByThat() async throws {
         app.isNamedAnew = true
         let desk = desk(), place = await desk.place()
