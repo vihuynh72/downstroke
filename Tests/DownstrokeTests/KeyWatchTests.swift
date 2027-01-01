@@ -7,6 +7,7 @@ import Testing
 /// A keyboard that is only there for the test. Nothing of it reaches the system.
 private final class Keyboard: @unchecked Sendable {
     var signs: [KeySign] = []
+    var commands = 0
     var isLocked = false, hidesKeys = false
     /// What macOS would say about Fn.
     var isHeld = true
@@ -20,7 +21,7 @@ private final class Keyboard: @unchecked Sendable {
                 self.awake = token
                 return token
             }),
-        onSign: { self.signs.append($0) })
+        onCommand: { self.commands += 1 }, onSign: { self.signs.append($0) })
     /// The events of a test happened in the last three seconds.
     private let start = ProcessInfo.processInfo.systemUptime - 3
 
@@ -66,6 +67,15 @@ private final class Keyboard: @unchecked Sendable {
         #expect(keys.signs == [.begin(.dictate)])
         keys.turn(kVK_Function, at: 1)
         #expect(keys.signs == plain)
+    }
+
+    @Test func tellsWhenThePersonPressesCommand() {
+        for key in [kVK_Command, kVK_RightCommand] {
+            keys.turn(key, .maskCommand, at: 0)
+            keys.turn(key, at: 0.2)
+        }
+        keys.send(.flagsChanged, kVK_Command, .maskCommand, at: 0.4, mark: HandsMark.value)
+        #expect(keys.commands == 2 && keys.signs.isEmpty)
     }
 
     @Test func theFlagOfFnAloneIsNotTheKey() {
