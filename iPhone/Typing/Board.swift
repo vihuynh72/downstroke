@@ -2,7 +2,7 @@ import CoreGraphics
 
 /// Where each key of the keyboard lies, and which one a finger means.
 public struct Board: Equatable, Sendable {
-    public enum Page: Sendable { case letters, numbers, signs }
+    public enum Page: Sendable { case letters, numbers, signs, emoji }
     public enum Shift: Sendable { case off, once, locked }
 
     public enum Key: Hashable, Sendable {
@@ -17,36 +17,48 @@ public struct Board: Equatable, Sendable {
 
     public let places: [Place]
 
+    /// How high a row is. All of this was measured on the keyboard of iOS, so that the fingers find every key where they are used to it.
+    /// Under a keyboard that is not its own iOS leaves more room, so the last row has none of its own below the keys.
+    public static let row = 54.0, height = 4 * row - 10
+
     /// `extra` are keys beside the space bar, such as "@" where an address is written.
     public init(page: Page, shift: Shift, size: CGSize, showsGlobe: Bool, extra: [String] = []) {
         let rows: [String] = switch page {
         case .letters: ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
         case .numbers: ["1234567890", "-/:;()$&@\"", ".,?!'"]
         case .signs: ["[]{}#%^*+=", "_\\|~<>€£¥•", ".,?!'"]
+        // The emoji scroll by themselves above the last row.
+        case .emoji: []
         }
         func keys(_ row: String) -> [Key] { row.map { .text(shift != .off && page == .letters ? $0.uppercased() : String($0)) } }
-        let side = 3.0, unit = (size.width - 2 * side) / 10, high = size.height / 4
+        // Every key is some of these wide, and ten of them are a row.
+        let side = 4.67, unit = (size.width - 7) / 10
         var places: [Place] = []
         /// Puts keys side by side. Each has a width, and the first and the last one reach to the edge.
-        func add(_ row: Int, _ keys: [(Key, width: Double)], from start: Double) {
-            var x = start
+        func add(_ row: Int, _ keys: [(Key, width: Double)], from start: Double = 0) {
+            var x = side + start * unit
             for (i, (key, width)) in keys.enumerated() {
-                let cell = CGRect(x: x, y: Double(row) * high, width: width, height: high)
-                let left = i == 0 ? 0 : cell.minX, right = i == keys.count - 1 ? size.width : cell.maxX
-                places.append(Place(key: key, frame: cell.insetBy(dx: 3, dy: 5), reach: CGRect(x: left, y: cell.minY, width: right - left, height: high)))
-                x += width
+                let cell = CGRect(x: x, y: Double(row) * Self.row, width: width * unit, height: Self.row)
+                let isLast = i == keys.count - 1, left = i == 0 ? 0 : cell.minX, right = isLast ? size.width : cell.maxX
+                // Shift and delete keep some distance to the letters between them.
+                let apart = row == 2 && (i == 0 || isLast) ? 0.2 * unit : 0
+                places.append(Place(key: key, frame: CGRect(x: cell.minX + 2 + (isLast ? apart : 0), y: cell.minY + 1, width: cell.width - 6 - apart, height: 43),
+                                    reach: CGRect(x: left, y: cell.minY, width: right - left, height: Self.row)))
+                x += width * unit
             }
         }
-        for row in 0...1 {
-            let keys = keys(rows[row])
-            add(row, keys.map { ($0, unit) }, from: side + (10 - Double(keys.count)) * unit / 2)
+        if page != .emoji {
+            for row in 0...1 {
+                let keys = keys(rows[row])
+                add(row, keys.map { ($0, 1) }, from: (10 - Double(keys.count)) / 2)
+            }
+            let middle = keys(rows[2])
+            let first: Key = switch page { case .letters, .emoji: .shift; case .numbers: .page(.signs); case .signs: .page(.numbers) }
+            add(2, [(first, 1.5)] + middle.map { ($0, 7 / Double(middle.count)) } + [(.delete, 1.5)])
         }
-        let middle = keys(rows[2]), wide = 1.4 * unit, each = (10 * unit - 2 * wide) / Double(middle.count)
-        let first: Key = switch page { case .letters: .shift; case .numbers: .page(.signs); case .signs: .page(.numbers) }
-        add(2, [(first, wide)] + middle.map { ($0, each) } + [(.delete, wide)], from: side)
-        let beside = extra.map { (Key.text($0), width: unit) }, globe = showsGlobe ? [(Key.globe, width: 1.2 * unit)] : []
-        let space = 10 * unit - 1.4 * unit - 2 * unit - Double(beside.count) * unit - (showsGlobe ? 1.2 * unit : 0)
-        add(3, [(.page(page == .letters ? .numbers : .letters), 1.4 * unit)] + globe + [(.space, space)] + beside + [(.enter, 2 * unit)], from: side)
+        let beside = extra.map { (Key.text($0), width: 1.25) }, back = (Key.page(page == .letters ? .numbers : .letters), width: 1.25)
+        add(3, page == .emoji ? [back, (.space, width: 6.25), (.delete, width: 2.5)]
+            : [back, (showsGlobe ? .globe : .page(.emoji), width: 1.25), (.space, width: 5 - 1.25 * Double(beside.count))] + beside + [(.enter, width: 2.5)])
         self.places = places
     }
 

@@ -1,10 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// Light on black, as on the Mac.
+/// The colours of the keyboard of iOS, in light and in dark. What is behind the keys comes from iOS.
 enum Ink {
-    static let ink = UIColor(red: 0.925, green: 0.910, blue: 0.875, alpha: 1), muted = UIColor(red: 0.64, green: 0.62, blue: 0.58, alpha: 1)
-    static let raised = UIColor(white: 0.235, alpha: 1), low = UIColor(white: 0.14, alpha: 1), pressed = UIColor(white: 0.42, alpha: 1), faint = UIColor(white: 0.4, alpha: 1)
+    static let ink = of(.black, .white), muted = of(UIColor(white: 0.36, alpha: 1), UIColor(white: 0.72, alpha: 1)), faint = of(UIColor(white: 0.6, alpha: 1), UIColor(white: 0.5, alpha: 1))
+    static let raised = of(.white, UIColor(white: 1, alpha: 0.2)), pressed = of(UIColor(white: 0.78, alpha: 1), UIColor(white: 1, alpha: 0.42))
+    /// The letter above a finger covers other keys.
+    static let bubble = of(.white, UIColor(white: 0.42, alpha: 1))
+    /// On something that has the colour of the letters.
+    static let paper = of(.white, .black)
+
+    private static func of(_ light: UIColor, _ dark: UIColor) -> UIColor { UIColor { $0.userInterfaceStyle == .dark ? dark : light } }
 }
 
 @MainActor @Observable
@@ -22,7 +28,7 @@ final class KeyboardModel {
     var words = ""
     var canUndo = false
     var showsGlobe = true
-    var page = Board.Page.letters
+    var page = Board.Page.letters { didSet { if page == .emoji, oldValue != .emoji { sortEmoji() } } }
     var shift = Board.Shift.off
     /// Keys beside the space bar, and the sign on the return key.
     var extra: [String] = []
@@ -37,47 +43,74 @@ final class KeyboardModel {
     @ObservationIgnored var onCancel: () -> Void = {}
     @ObservationIgnored var onUndo: () -> Void = {}
 
+    /// Those that somebody has used last come first, the next time that the page opens.
+    private(set) var emoji = Emoji.all
+    private var recent = UserDefaults.standard.stringArray(forKey: "recentEmoji") ?? []
+
+    func type(_ sign: String) {
+        recent = Array(([sign] + recent.filter { $0 != sign }).prefix(24))
+        UserDefaults.standard.set(recent, forKey: "recentEmoji")
+        onAct(.press(.text(sign)))
+    }
+
+    func sortEmoji() { emoji = recent + Emoji.all.filter { !recent.contains($0) } }
+
     func hear(_ level: Float) { levels = levels.dropFirst() + [min(1, level * 9)] }
 }
 
-/// A keyboard like any other, with one large button above the letters. While somebody talks, their words take the place of the keys.
+/// The keyboard that somebody knows from iOS, key by key, with a button to talk where that one has its suggestions. While somebody talks,
+/// their words take the place of the keys.
 struct KeyboardView: View {
-    static let height = 284.0
+    private static let bar = 50.0
+    static let height = bar + Board.height
     let model: KeyboardModel
 
     var body: some View {
         ZStack {
-            VStack(spacing: 4) {
-                bar.frame(height: 52).padding(.horizontal, 6)
-                Keys(model: model)
+            VStack(spacing: 0) {
+                bar.frame(height: Self.bar).padding(.horizontal, 6)
+                Keys(model: model).frame(height: Board.height).overlay(alignment: .top) { if model.page == .emoji { emoji } }
             }
-            .padding(.vertical, 6)
             .opacity(isTalking ? 0 : 1).allowsHitTesting(!isTalking).accessibilityHidden(isTalking)
             if isTalking { talk }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(.black).environment(\.colorScheme, .dark)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var isTalking: Bool { model.state.isListening || model.state == .working || model.state == .kept }
 
     private var bar: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 0) {
             small(model.startsAtOnce ? "bolt.fill" : "bolt.slash", "Listen as soon as the keyboard opens", isOn: model.startsAtOnce) { model.startsAtOnce.toggle() }
                 .accessibilityValue(model.startsAtOnce ? "on" : "off")
             Button { model.onTalk() } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "mic.fill").font(.system(size: 20))
+                HStack(spacing: 8) {
+                    Image(systemName: "mic.fill").font(.system(size: 17))
                     if case .trouble(let why) = model.state {
-                        Text(why).font(.system(size: 15, weight: .medium)).lineLimit(2).minimumScaleFactor(0.9)
+                        Text(why).font(.system(size: 15)).lineLimit(2).minimumScaleFactor(0.9)
                     } else {
-                        Text("Talk").font(.system(size: 20, weight: .semibold))
+                        Text("Talk").font(.system(size: 18, weight: .medium))
                     }
                 }
-                .foregroundStyle(.black).padding(.horizontal, 12).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(Ink.ink), in: .rect(cornerRadius: 14))
+                .foregroundStyle(Color(Ink.ink)).padding(.horizontal, 12).frame(maxWidth: .infinity).frame(height: 38)
+                .background(Color(Ink.raised), in: .rect(cornerRadius: 19)).frame(maxHeight: .infinity).contentShape(.rect)
             }
             .buttonStyle(Press()).accessibilityLabel("Talk")
-            if model.canUndo { small("arrow.uturn.backward", "Take it back", isOn: true) { model.onUndo() } }
+            // The button stays where it is, whether or not there is something to take back.
+            small("arrow.uturn.backward", "Take it back", isOn: true) { model.onUndo() }.opacity(model.canUndo ? 1 : 0).disabled(!model.canUndo)
         }
+    }
+
+    private var emoji: some View {
+        ScrollView(.horizontal) {
+            LazyHGrid(rows: Array(repeating: GridItem(.fixed(38), spacing: 2), count: 4), spacing: 4) {
+                ForEach(model.emoji, id: \.self) { sign in
+                    Button { model.type(sign) } label: { Text(sign).font(.system(size: 31)).frame(width: 42, height: 38) }.buttonStyle(Press())
+                }
+            }
+            .padding(.horizontal, 6)
+        }
+        .scrollIndicators(.hidden).frame(height: 3 * Board.row)
     }
 
     private var talk: some View {
@@ -103,7 +136,7 @@ struct KeyboardView: View {
                         Image(systemName: icon).font(.system(size: 20, weight: .semibold))
                         Text(name).font(.system(size: 20, weight: .semibold))
                     }
-                    .foregroundStyle(isDone ? .black : Color(Ink.ink)).frame(maxWidth: .infinity).frame(height: 118)
+                    .foregroundStyle(Color(isDone ? Ink.paper : Ink.ink)).frame(maxWidth: .infinity).frame(height: 118)
                     .background(Color(isDone ? Ink.ink : Ink.raised), in: .rect(cornerRadius: 20))
                 }
                 .buttonStyle(Press())
