@@ -33,18 +33,25 @@ private final class Tape: SoundSource {
 
     func stop() { state.withLock { $0.isOpen = false } }
 
-    /// As many seconds of a voice, or of the quiet room, in pieces like those of a real microphone.
+    /// As many seconds of a voice, or of the quiet room, in pieces like those of a real microphone. Ten syllables a second.
     func play(_ seconds: Double, loud: Bool) {
-        let hears = state.withLock(\.hears), volume: Float = loud ? 0.1 : 0.0005
-        for _ in 0..<Int((seconds * 100).rounded()) { hears?((0..<160).map { $0 % 2 == 0 ? volume : -volume }, 16_000) }
+        let hears = state.withLock(\.hears)
+        for i in 0..<Int((seconds * 100).rounded()) {
+            let volume: Float = loud && i % 10 < 8 ? 0.1 : 0.0005
+            hears?((0..<160).map { $0 % 2 == 0 ? volume : -volume }, 16_000)
+        }
     }
 
     func fail(_ reason: String) { state.withLock(\.fails)?(reason) }
 }
 
-/// Writes "la" for every tenth of a second with a voice in it.
+/// Writes "la" for every syllable.
 private actor Singer: Hearing {
     private(set) var loads = 0, isLoaded = false
+    /// How many seconds it was given each time.
+    private(set) var reads: [Double] = []
+    /// Cannot read for once.
+    var stumbles = false
     private var isHeld: Bool, held: [CheckedContinuation<Void, Never>] = []
     private var trouble: String?
 
@@ -59,9 +66,15 @@ private actor Singer: Hearing {
     }
 
     func read(_ sound: [Float]) throws -> String {
-        guard isLoaded else { throw HearingError("It was not loaded") }
-        return Array(repeating: "la", count: sound.count { abs($0) > 0.05 } / 1600).joined(separator: " ")
+        reads.append(Double(sound.count) / 16_000)
+        guard isLoaded, !stumbles else {
+            stumbles = false
+            throw HearingError("It was not read")
+        }
+        return Array(repeating: "la", count: sound.count { abs($0) > 0.05 } / 1280).joined(separator: " ")
     }
+
+    func stumble() { stumbles = true }
 
     func rest() { isLoaded = false }
 
@@ -207,6 +220,35 @@ private actor Singer: Hearing {
         tape.play(0.2, loud: false)
         #expect(await listener.finish().text == "la la")
         #expect(await soon { await !singer.isLoaded })
+    }
+
+    /// When the key goes up, only what came after the last cut is left.
+    @Test func aLongDictationIsReadWhileItGoesOn() async throws {
+        let tape = Tape(), singer = Singer(), listener = listener(tape, singer)
+        try await listener.begin()
+        tape.play(21, loud: true)
+        tape.play(0.6, loud: false)
+        #expect(await soon { await singer.reads.count == 1 })
+        tape.play(6, loud: true)
+        #expect(await soon { await singer.reads.count == 2 })
+        tape.play(0.2, loud: false)
+        let heard = await listener.finish(), reads = await singer.reads
+        #expect(heard.text.split(separator: " ").count == 270 && reads.count == 3)
+        // The piece up to the middle of the pause, five seconds on both sides of that, and the rest.
+        #expect(zip(reads, [21.45, 10, 6.55]).allSatisfy { abs($0 - $1) < 0.05 })
+    }
+
+    @Test func aPieceThatCouldNotBeReadIsReadAgain() async throws {
+        let tape = Tape(), singer = Singer(), listener = listener(tape, singer)
+        await singer.stumble()
+        try await listener.begin()
+        tape.play(21, loud: true)
+        tape.play(0.6, loud: false)
+        #expect(await soon { await singer.reads.count == 1 })
+        tape.play(1, loud: true)
+        tape.play(0.2, loud: false)
+        let heard = await listener.finish()
+        #expect(heard.text.split(separator: " ").count == 220 && heard.problem == nil)
     }
 
     @Test func whatIsDroppedIsForgotten() async throws {
