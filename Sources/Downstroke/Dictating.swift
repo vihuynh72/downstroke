@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import BigEars
 import DictationKit
 import ServiceManagement
 
@@ -7,7 +8,12 @@ import ServiceManagement
 @MainActor
 final class Dictating {
     let archive = Archive(), learner = Learner()
-    private let listener = Listener(), bar: Bar, session: Session, watch: KeyWatch
+    private let listener = {
+        var parts = Listener.Parts()
+        parts.ears = bestEars()
+        return Listener(parts: parts)
+    }()
+    private let bar: Bar, session: Session, watch: KeyWatch
     /// What a click on a line with a button does.
     private var act = {}
 
