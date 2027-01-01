@@ -37,7 +37,7 @@ final class Session {
         var mode: Mode
         /// Whether they have let go of the key and go on.
         var isHandsFree = false
-        /// Whether the microphone did open.
+        /// Whether the microphone did open, before the next talk began.
         let opening: Task<Bool, Never>
     }
 
@@ -97,8 +97,7 @@ final class Session {
         let listener = parts.listener
         let talk = Talk(mode: mode, opening: Task {
             do {
-                try await listener.begin { line in Task { @MainActor [weak self] in self?.stop(.finish, line) } }
-                return true
+                return try await listener.begin { line in Task { @MainActor [weak self] in self?.stop(.finish, line) } }
             } catch {
                 stop(.cancel, error.localizedDescription)
                 return false

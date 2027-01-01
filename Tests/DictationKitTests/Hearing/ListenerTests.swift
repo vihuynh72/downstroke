@@ -180,8 +180,21 @@ private actor Singer: Hearing {
         let beginning = Task { try await listener.begin() }
         #expect(await soon { tape.isOpen })
         #expect(await listener.finish() == Heard(problem: "The microphone was not open yet"))
-        try await beginning.value
-        #expect(!tape.isOpen)
+        #expect(try await !beginning.value && !tape.isOpen)
+    }
+
+    /// With a headset that opens slowly, the key can go down a second time before that.
+    @Test func theFirstPressKnowsThatASecondOneHasTakenItsPlace() async throws {
+        let tape = Tape(trouble: ""), listener = listener(tape)
+        let first = Task { try await listener.begin() }
+        #expect(await soon { tape.isOpen })
+        let second = Task { try await listener.begin() }
+        #expect(try await !first.value)
+        tape.play(0.2, loud: false)
+        #expect(try await second.value)
+        tape.play(0.3, loud: true)
+        tape.play(0.2, loud: false)
+        #expect(await listener.finish().text == "la la la")
     }
 
     @Test func whatWasHeardBeforeTheMicrophoneWentAwayIsRead() async throws {

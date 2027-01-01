@@ -4,18 +4,18 @@ import Testing
 import os
 @testable import OpenWhisper
 
-/// A microphone that hears a quiet room at once, or does not open.
+/// A microphone that hears a quiet room at once or once it is told to, or does not open.
 private final class Room: SoundSource {
     let onAudio: @Sendable ([Float], Double) -> Void, onFailure: @Sendable (String) -> Void
-    let isBroken: Bool
+    let isBroken: Bool, isSlow: Bool
 
-    init(_ onAudio: @escaping @Sendable ([Float], Double) -> Void, _ onFailure: @escaping @Sendable (String) -> Void, isBroken: Bool) {
-        (self.onAudio, self.onFailure, self.isBroken) = (onAudio, onFailure, isBroken)
+    init(_ onAudio: @escaping @Sendable ([Float], Double) -> Void, _ onFailure: @escaping @Sendable (String) -> Void, isBroken: Bool, isSlow: Bool) {
+        (self.onAudio, self.onFailure, self.isBroken, self.isSlow) = (onAudio, onFailure, isBroken, isSlow)
     }
 
-    func start() {
-        if isBroken { onFailure("No microphone is there") } else { onAudio((0..<8000).map { _ in Float.random(in: -0.0005...0.0005) }, 16_000) }
-    }
+    func start() { if isBroken { onFailure("No microphone is there") } else if !isSlow { hear() } }
+
+    func hear() { onAudio((0..<8000).map { _ in Float.random(in: -0.0005...0.0005) }, 16_000) }
 
     func stop() {}
 }
@@ -46,12 +46,12 @@ private actor Reader: Hearing {
 
     deinit { try? FileManager.default.removeItem(at: folder) }
 
-    private func session(_ texts: [String], isBroken: Bool = false, tidied: @escaping (String) -> String = { $0 }) -> Session {
+    private func session(_ texts: [String], isBroken: Bool = false, isSlow: Bool = false, tidied: @escaping (String) -> String = { $0 }) -> Session {
         var hearing = Listener.Parts()
         hearing.ears = Reader(texts)
         hearing.mayListen = { true }
         hearing.source = { [rooms] onAudio, onFailure in
-            let room = Room(onAudio, onFailure, isBroken: isBroken)
+            let room = Room(onAudio, onFailure, isBroken: isBroken, isSlow: isSlow)
             rooms.withLock { $0.append(room) }
             return room
         }
@@ -121,6 +121,18 @@ private actor Reader: Hearing {
         #expect(await soon { shown.last == .hidden })
         #expect(written == ["hello"] && stands == ["hello"])
         #expect(await archive.recent(1).map { [$0.heard, $0.text] } == [["um hello", "hello"]])
+    }
+
+    /// A headset opens slowly, and the key goes up and down again before that.
+    @Test func whoeverPressesAgainBeforeTheMicrophoneIsOpenIsHeard() async {
+        let session = session(["hello"], isSlow: true)
+        await hold(session)
+        session.take(.finish)
+        await hold(session)
+        rooms.withLock { $0.last }?.hear()
+        try? await Task.sleep(for: .milliseconds(50))
+        session.take(.finish)
+        #expect(await soon { shown.last == .hidden } && written == ["hello"])
     }
 
     @Test func twoQuickOnesAreBothWrittenInTheirOrder() async {
