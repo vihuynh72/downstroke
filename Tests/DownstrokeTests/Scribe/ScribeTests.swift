@@ -41,14 +41,18 @@ final class PretendClaude: DriverSource, Driver {
 
     @Test func aClaudeThatFallsSilentIsGivenUp() async {
         let scribe = Scribe(claude: PretendClaude("write\nI am", isSilent: true), patience: .milliseconds(50), small: { _ in nil })
-        await #expect(throws: DriverError.failed("Claude did not answer in time. Try again.")) { try await scribe.run(ScribeJob(said: "say hello")) }
+        await #expect(throws: DriverError.failed("Claude took too long. Try again.")) { try await scribe.run(ScribeJob(said: "say hello")) }
     }
 
-    @Test func theSmallModelWritesWhenClaudeCannot() async throws {
-        let claude = PretendClaude("write\nI am", error: .limit("Your Claude plan is used up."))
-        let scribe = Scribe(claude: claude, small: { ScribeAnswer(kind: .write, text: "small: \($0.said)") })
+    /// The bar says so. It must not say "Try again", because then the text would stand there twice.
+    @Test(arguments: [
+        (DriverError.limit("Your Claude plan is used up until Wed 3:00 AM."), "your Claude plan is used up"),
+        (.failed("Claude took too long. Try again."), "Claude took too long"), (.failed("Claude could not answer: API Error 500"), "Claude could not answer"),
+        (.missing("Claude is signed out. In Terminal: claude auth login"), "Claude is signed out"),
+    ]) func theSmallModelWritesWhenClaudeCannot(trouble: DriverError, reason: String) async throws {
+        let scribe = Scribe(claude: PretendClaude("write\nI am", error: trouble), small: { ScribeAnswer(kind: .write, text: "small: \($0.said)") })
         let answer = try await scribe.run(ScribeJob(said: "hello"))
-        #expect(answer == ScribeAnswer(kind: .write, text: "small: hello", trouble: "Your Claude plan is used up."))
+        #expect(answer == ScribeAnswer(kind: .write, text: "small: hello", trouble: "The small model wrote this, because \(reason)"))
     }
 
     @Test func halfATextIsNeverWritten() async {
