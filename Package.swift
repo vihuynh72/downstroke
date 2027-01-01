@@ -7,16 +7,25 @@ let package = Package(
     products: [
         // Hearing, words and writing at the cursor, for other apps too. It shows nothing by itself.
         .library(name: "DictationKit", targets: ["DictationKit"]),
+        .library(name: "BigEars", targets: ["BigEars"]),
+    ],
+    traits: [
+        // The large speech model. Plain `swift build` leaves it out, because it cannot compile MLX for the GPU. build.sh puts it in.
+        .trait(name: "MLX"),
     ],
     dependencies: [
         // No traits: only speech recognition is linked.
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.18.8", traits: []),
+        .package(url: "https://github.com/ml-explore/mlx-swift.git", exact: "0.33.1", traits: []),
     ],
     targets: [
         .target(name: "DictationKit", dependencies: [.product(name: "FluidAudio", package: "FluidAudio")]),
-        // A target of its own, so that whoever uses only DictationKit does not build the larger model.
-        .target(name: "BigEars", dependencies: ["DictationKit"]),
-        .executableTarget(name: "Downstroke", dependencies: ["DictationKit"]),
+        // A target of its own, so that whoever uses only DictationKit does not build the large model.
+        .target(name: "BigEars", dependencies: [
+            "DictationKit", .product(name: "FluidAudio", package: "FluidAudio"),
+            .product(name: "MLX", package: "mlx-swift", condition: .when(traits: ["MLX"])),
+        ]),
+        .executableTarget(name: "Downstroke", dependencies: ["DictationKit", "BigEars"]),
         // The keys of the keyboard for the iPhone. Xcode builds the rest of it, in the folder iPhone.
         .target(name: "Typing", path: "iPhone/Typing"),
         .testTarget(name: "TypingTests", dependencies: ["Typing"]),

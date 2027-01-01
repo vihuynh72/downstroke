@@ -1,9 +1,9 @@
 import SoundAnalysis
 
 /// Tells whether somebody speaks in a sound, and where, with the classifier that comes with macOS.
-enum VoiceFinder {
+package enum VoiceFinder {
     /// From the first second with a voice in it to the last one, or nil for a cough, a key or a quiet room.
-    static func voice(in sound: [Float]) -> Range<Int>? {
+    package static func voice(in sound: [Float]) -> Range<Int>? {
         let found = Found(), rate = VoiceMeter.sampleRate
         // It looks at whole windows only, one every half second. With room behind it, the end is in one too.
         let buffer = SpeechConverter.buffer(of: sound + [Float](repeating: 0, count: max(rate / 2, rate - sound.count)))
