@@ -54,7 +54,7 @@ public actor Desk {
 
     /// Whether texts are pasted. Otherwise they are typed, because macOS would ask before the app can keep what the person has copied.
     /// They can allow it for good in the system settings, once macOS has asked them.
-    public static var canPaste: Bool { NSPasteboard.general.accessBehavior == .alwaysAllow }
+    @MainActor public static var canPaste: Bool { NSPasteboard.general.accessBehavior == .alwaysAllow }
 
     /// Where the keyboard is now. It takes a few thousandths of a second, and about a tenth when the app hangs.
     /// Call it also when another app comes to the front: a browser tells about its fields only two seconds after the first question.
@@ -155,7 +155,7 @@ public actor Desk {
         let mayType = keyboard.isPlain && spot.reach == .everything
         var isTyped = mayType && Self.losesPastes(spot.place) && !text.contains(where: \.isNewline)
         if !isTyped {
-            isTyped = !clipboard.keep() && mayType
+            isTyped = !withClipboard { $0.keep() } && mayType
             // What lies on the clipboard can take a moment to read, and the keyboard can be somewhere else by now.
             spot = try target(for: text, meantFor: place)
         }
@@ -192,17 +192,22 @@ public actor Desk {
     }
 
     private func leave(_ text: String, _ reason: DeskError) -> DeskError {
-        clipboard.leave(text)
+        withClipboard { $0.leave(text) }
         return reason
+    }
+
+    /// Goes over to the main thread and waits, so that a text and what belongs to it stay together here.
+    private func withClipboard<T: Sendable>(_ use: @MainActor (Clipboard) -> T) -> T {
+        DispatchQueue.main.sync { MainActor.assumeIsolated { use(clipboard) } }
     }
 
     private func paste(_ text: String, in spot: Spot, _ keyboard: Keyboard) -> Bool {
         guard let v = keyboard.v else { return false }
-        let loan = clipboard.lend(text)
+        let loan = withClipboard { $0.lend(text) }
         defer {
             Task {
                 try? await Task.sleep(for: .seconds(patience))
-                clipboard.giveBack(loan)
+                withClipboard { $0.giveBack(loan) }
             }
         }
         keys.press(v, holding: .command)
@@ -210,7 +215,7 @@ public actor Desk {
         // Letters only go where a field is known to be, because elsewhere they could be shortcuts.
         guard case .text = spot.place.field, keyboard.isPlain else { return false }
         // A cmd+V that the app gets to only later must find nothing, or the text would stand there twice.
-        clipboard.withdraw(loan)
+        withClipboard { $0.withdraw(loan) }
         return type(text, in: spot, keyboard)
     }
 

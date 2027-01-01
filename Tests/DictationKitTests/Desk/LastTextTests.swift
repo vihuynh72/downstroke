@@ -4,7 +4,7 @@ import Testing
 @testable import DictationKit
 
 /// Puts another version in the place of the last text, in a pretend field and on a clipboard of its own.
-@Suite(.serialized, .timeLimit(.minutes(1))) final class LastTextTests {
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1))) final class LastTextTests {
     /// Does what the keys say, and lets somebody else select. Counts in UTF-16 units, as macOS does.
     private final class Field: Reader {
         var all = "", selected = 0..<0, place = Place(app: "Chat", bundle: "com.example.chat")

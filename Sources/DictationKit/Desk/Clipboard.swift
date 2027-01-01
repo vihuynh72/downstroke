@@ -1,11 +1,13 @@
 import AppKit
 
-/// Lends the clipboard for a paste, and gives the person back what they had copied.
+/// Lends the clipboard for a paste, and gives the person back what they had copied. Only on the main thread, because AppKit uses the
+/// clipboard there too, and macOS comes there for a promised text. Two threads in it at once bring the app down.
+@MainActor
 final class Clipboard {
     /// A text that lies on the clipboard for one paste.
     final class Loan: NSObject, NSPasteboardItemDataProvider, @unchecked Sendable {
         fileprivate let text: String
-        /// How often the clipboard had changed by then. Only the desk uses it.
+        /// How often the clipboard had changed by then.
         fileprivate var change: Int
         private let taken = DispatchSemaphore(value: 0)
 
@@ -21,12 +23,12 @@ final class Clipboard {
         func isTaken(within seconds: Double) -> Bool { taken.wait(timeout: .now() + seconds) == .success }
     }
 
-    private let board: NSPasteboard
+    private nonisolated(unsafe) let board: NSPasteboard
     private var loan: Loan?
     /// What the person had copied before the first loan, until it is given back.
     private var theirs: [NSPasteboardItem]?
 
-    init(_ board: NSPasteboard) { self.board = board }
+    nonisolated init(_ board: NSPasteboard) { self.board = board }
 
     /// Keeps what the person has copied. False where macOS would ask them first whether it may be read, and for a password.
     func keep() -> Bool {
