@@ -36,9 +36,10 @@ final class KeysView: UIView {
         super.init(frame: frame)
         (backgroundColor, isMultipleTouchEnabled, contentMode) = (.clear, true, .redraw)
         bubble.font = .systemFont(ofSize: 34)
-        (bubble.textAlignment, bubble.textColor, bubble.backgroundColor) = (.center, .black, Ink.ink)
+        (bubble.textAlignment, bubble.textColor, bubble.backgroundColor) = (.center, Ink.ink, Ink.bubble)
         (bubble.layer.cornerRadius, bubble.clipsToBounds, bubble.isHidden) = (10, true, true)
         addSubview(bubble)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: KeysView, _) in view.setNeedsDisplay() }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -64,16 +65,15 @@ final class KeysView: UIView {
     override func draw(_ rect: CGRect) {
         let pressed = Set(fingers.values.map(\.place.key)), isMoving = fingers.values.contains(where: \.movesCursor)
         for place in board.places {
-            let isText = if case .text = place.key { true } else { place.key == .space }
-            let isOn = place.key == .shift && shift != .off
-            (isOn ? Ink.ink : pressed.contains(place.key) ? Ink.pressed : isText ? Ink.raised : Ink.low).setFill()
-            UIBezierPath(roundedRect: place.frame, cornerRadius: 8).fill()
-            let colour = isOn ? UIColor.black : isMoving ? Ink.faint : Ink.ink
+            (pressed.contains(place.key) ? Ink.pressed : Ink.raised).setFill()
+            UIBezierPath(roundedRect: place.frame, cornerRadius: 8.5).fill()
+            let colour = isMoving ? Ink.faint : Ink.ink
             switch place.key {
-            case .text(let text): draw(text, size: 23, colour, in: place.frame)
-            case .page(.letters): draw("ABC", size: 17, colour, in: place.frame)
-            case .page(.numbers): draw("123", size: 17, colour, in: place.frame)
-            case .page(.signs): draw("#+=", size: 17, colour, in: place.frame)
+            case .text(let text): draw(text, size: text == text.uppercased() ? 22.5 : 25, colour, in: place.frame)
+            case .page(.letters): draw("ABC", size: 18, colour, in: place.frame)
+            case .page(.numbers): draw("123", size: 18, colour, in: place.frame)
+            case .page(.signs): draw("#+=", size: 15, colour, in: place.frame)
+            case .page(.emoji): draw("face.smiling", colour, in: place.frame)
             case .space: if isMoving { draw("arrow.left.and.right", Ink.ink, in: place.frame) }
             case .shift: draw(shift == .locked ? "capslock.fill" : shift == .once ? "shift.fill" : "shift", colour, in: place.frame)
             case .delete: draw("delete.left", colour, in: place.frame)
@@ -102,6 +102,7 @@ final class KeysView: UIView {
         case .page(.letters): "Letters"
         case .page(.numbers): "Numbers"
         case .page(.signs): "More signs"
+        case .page(.emoji): "Emoji"
         case .globe: "Next keyboard"
         case .space: "Space"
         case .enter: "Return"

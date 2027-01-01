@@ -99,6 +99,8 @@ final class Keyboard: UIInputViewController {
     /// Sees what stands before the cursor: whether a sentence begins, and whether the last text can still be taken back.
     private func look() {
         let proxy = textDocumentProxy, before = proxy.documentContextBeforeInput
+        // Some apps want a dark keyboard, whatever the iPhone is set to.
+        overrideUserInterfaceStyle = proxy.keyboardAppearance == .dark ? .dark : .unspecified
         model.canUndo = !last.isEmpty && before?.hasSuffix(last) == true
         model.enter = switch proxy.returnKeyType { case .send: "paperplane"; case .search, .google: "magnifyingglass"; case .go, .next, .continue: "arrow.right"; default: "return" }
         guard model.shift != .locked else { return }

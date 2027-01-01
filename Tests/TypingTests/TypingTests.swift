@@ -5,15 +5,29 @@ import Testing
 @Suite struct TypingTests {
     private let size = CGSize(width: 393, height: 216)
 
-    @Test(arguments: [Board.Page.letters, .numbers, .signs], [true, false]) func everyPointBelongsToOneKey(page: Board.Page, showsGlobe: Bool) {
+    @Test(arguments: [Board.Page.letters, .numbers, .signs, .emoji], [true, false]) func everyPointBelongsToOneKey(page: Board.Page, showsGlobe: Bool) {
         let board = Board(page: page, shift: .off, size: size, showsGlobe: showsGlobe, extra: ["@", "."])
         for x in stride(from: 0.5, to: size.width, by: 3) {
-            for y in stride(from: 0.5, to: size.height, by: 3) { #expect(board.places.count { $0.reach.contains(CGPoint(x: x, y: y)) } == 1, "\(x) \(y)") }
+            // Above the last row there are the emoji.
+            for y in stride(from: page == .emoji ? 162.5 : 0.5, to: size.height, by: 3) { #expect(board.places.count { $0.reach.contains(CGPoint(x: x, y: y)) } == 1, "\(x) \(y)") }
         }
         for place in board.places {
             #expect(place.reach.contains(place.frame) && place.frame.width > 25 && place.frame.maxX <= size.width)
             #expect(board.place(at: CGPoint(x: place.frame.midX, y: place.frame.midY)) == place)
         }
+    }
+
+    /// Measured on the keyboard of iOS 27, on an iPhone that is 393 points wide: where a key begins, and how wide it is.
+    @Test(arguments: [(Board.Page.letters, "q", 6.7, 32.6), (.letters, "a", 25.7, 32.6), (.letters, "z", 64.3, 32.6), (.letters, "m", 296, 32.6), (.numbers, ".", 64.3, 48)])
+    func aKeyIsWhereItIsOnTheOtherKeyboard(page: Board.Page, letter: String, x: Double, width: Double) throws {
+        let frame = try #require(Board(page: page, shift: .off, size: size, showsGlobe: false).places.first { $0.key == .text(letter) }).frame
+        #expect(abs(frame.minX - x) < 0.8 && abs(frame.width - width) < 0.8, "\(frame)")
+    }
+
+    @Test(arguments: [(Board.Key.shift, 6.7, 44.0, 684 - 575.0), (.delete, 342.3, 44.3, 109), (.page(.numbers), 6.7, 42, 163), (.page(.emoji), 54.7, 42.3, 163), (.space, 103, 187, 163), (.enter, 296, 90.7, 163)])
+    func soIsEveryOtherKey(key: Board.Key, x: Double, width: Double, y: Double) throws {
+        let frame = try #require(Board(page: .letters, shift: .off, size: size, showsGlobe: false).places.first { $0.key == key }).frame
+        #expect(abs(frame.minX - x) < 0.8 && abs(frame.width - width) < 0.8 && frame.minY == y && frame.height == 43, "\(frame)")
     }
 
     @Test func aFingerBesideTheKeysMeansTheNearestOne() {
