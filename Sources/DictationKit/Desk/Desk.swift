@@ -160,9 +160,8 @@ public actor Desk {
 
     /// Deletes the last text from its end, where nobody can select it.
     private func deletesIt(in spot: Spot) -> Bool {
-        // Claude Code shows a paste of more than 800 letters as a few words, which one Delete takes away. The next ones would take what
-        // stands before it.
-        guard let last, case .text = spot.place.field, last.text.utf16.count <= 800, !last.text.contains(where: \.isNewline) else { return false }
+        // One Delete takes a hidden paste away, and the next ones would take what stands before it. Above 800 letters it takes too long.
+        guard let last, case .text = spot.place.field, !last.isHidden, last.text.utf16.count <= 800, !last.text.contains(where: \.isNewline) else { return false }
         return keys.delete(last.text.count) { isStillThere(spot) }
     }
 
@@ -183,11 +182,11 @@ public actor Desk {
             spot = try target(for: text, meantFor: place, press)
         }
         guard isReady(spot.caret) else { throw leave(text, error) }
-        let around = around(spot)
-        guard isTyped ? type(text, in: spot, keyboard) : paste(text, in: spot, keyboard) else {
+        let around = around(spot), pieces = isTyped ? [] : pieces(of: text, in: spot.place)
+        guard isTyped ? type(text, in: spot, keyboard) : paste(pieces, in: spot, keyboard) else {
             throw leave(text, !isStillThere(spot) ? .elsewhere : spot.reach == .everything ? .notTaken(by: spot.place.app) : .notAllowed(in: spot.place.app))
         }
-        last = LastText(text: text, spot: spot, around: around)
+        last = LastText(text: text, spot: spot, around: around, isHidden: pieces.contains { $0.utf16.count > Self.longestShown })
     }
 
     /// A line break in a shell runs what stands before it. And a terminal does not say what stands before the cursor, so without the space
@@ -213,6 +212,8 @@ public actor Desk {
     /// Two terminals, two tabs or two chats can share a window, so the field decides where the app names it.
     private func isElsewhere(_ now: Spot, than place: Place, _ old: Place.Element?, isTouched: Bool) -> Bool {
         if now.place.isElsewhere(than: place) { return true }
+        // A chat can keep its field when another one is opened. Alone a page only gives itself a new address.
+        if isTouched, let here = now.place.page, let there = place.page, (here.host(), here.path()) != (there.host(), there.path()) { return true }
         // An app that names the same field anew with every question says nothing by that.
         guard let old, let field = now.field, field != old, reader.look().field == field else { return false }
         // Many web pages build their field anew by themselves, and then the old one is gone.
@@ -245,22 +246,54 @@ public actor Desk {
         DispatchQueue.main.sync { MainActor.assumeIsolated { use(clipboard) } }
     }
 
-    private func paste(_ text: String, in spot: Spot, _ keyboard: Keyboard) -> Bool {
+    /// Programs in a terminal show a longer paste as "[Pasted text #1]" or the like: Gemini from here on, Claude Code from 800 letters and
+    /// Codex from 1,000.
+    static let longestShown = 500
+
+    /// In a terminal a long text goes in several pastes, so that the person can read and correct it there.
+    private func pieces(of text: String, in place: Place) -> [String] {
+        guard place.isTerminal, text.utf16.count > Self.longestShown else { return [text] }
+        // Somebody else may read the clipboard too, such as a program that keeps its history. Then nobody can tell when the terminal has
+        // taken a piece and the next one may come.
+        guard !withClipboard({ $0.lend(text) }).isTaken(within: patience / 50) else { return [text] }
+        return Self.pieces(of: text)
+    }
+
+    /// Cut between two words, which keep the space behind them.
+    static func pieces(of text: String) -> [String] {
+        text.matches(of: #/\s*\S+\s*/#).map(\.output).reduce(into: [""]) { pieces, word in
+            if !pieces.last!.isEmpty, pieces.last!.utf16.count + word.utf16.count > longestShown { pieces.append("") }
+            pieces[pieces.count - 1] += word
+        }
+    }
+
+    private func paste(_ pieces: [String], in spot: Spot, _ keyboard: Keyboard) -> Bool {
         guard let v = keyboard.v else { return false }
-        let loan = withClipboard { $0.lend(text) }
+        var loan: Clipboard.Loan?
         defer {
-            Task {
+            Task { [loan] in
                 try? await Task.sleep(for: .seconds(patience))
-                withClipboard { $0.giveBack(loan) }
+                if let loan { withClipboard { $0.giveBack(loan) } }
             }
         }
-        keys.press(v, holding: .command)
-        if loan.isTaken(within: patience) { return true }
-        // Letters only go where a field is known to be, because elsewhere they could be shortcuts.
-        guard case .text = spot.place.field, keyboard.isPlain else { return false }
-        // A cmd+V that the app gets to only later must find nothing, or the text would stand there twice.
-        withClipboard { $0.withdraw(loan) }
-        return type(text, in: spot, keyboard)
+        for (i, piece) in pieces.enumerated() {
+            if i > 0 {
+                // Some programs read the clipboard twice. And what the person has copied meanwhile is theirs from now on.
+                usleep(UInt32(patience * 15_000))
+                guard isStillThere(spot) else { return false }
+                _ = withClipboard { $0.keep() }
+            }
+            let lent = withClipboard { $0.lend(piece) }
+            loan = lent
+            keys.press(v, holding: .command)
+            if lent.isTaken(within: patience) { continue }
+            // Letters only go where a field is known to be, because elsewhere they could be shortcuts.
+            guard case .text = spot.place.field, keyboard.isPlain else { return false }
+            // A cmd+V that the app gets to only later must find nothing, or the text would stand there twice.
+            withClipboard { $0.withdraw(lent) }
+            return type(pieces[i...].joined(), in: spot, keyboard)
+        }
+        return true
     }
 
     private func type(_ text: String, in spot: Spot, _ keyboard: Keyboard) -> Bool {

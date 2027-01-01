@@ -4,8 +4,10 @@ import Foundation
 /// every word is their own.
 public actor Tidy {
     private let proofreader = Proofreader()
+    /// How the person writes, counted in their own texts. There are only numbers in it.
+    private let habits: URL
 
-    public init() {}
+    public init(habits: URL = Archive.standardFolder.appending(path: "style/habits.json")) { self.habits = habits }
 
     /// Loads the model that macOS has built in, which takes about a second. Nobody has to wait for it, so call it when somebody begins to talk.
     public func getReady() async {
@@ -27,7 +29,21 @@ public actor Tidy {
             text += kind == .shell || kind == .promptInTerminal ? part.end.isEmpty ? "" : " " : part.end
         }
         if kind == .shell || kind == .code { return Self.verbatim(text, in: kind, names: names) }
-        return kind == .mail ? Letter.laidOut(text) : text
+        return switch kind {
+        case .mail: Letter.laidOut(text)
+        case .chat: endedLikeTheirs(text)
+        default: text
+        }
+    }
+
+    /// A speech model puts a full stop behind every text, and most people put none behind a message: "Yes." reads cold.
+    private func endedLikeTheirs(_ text: String) -> String {
+        guard text.hasSuffix("."), !text.hasSuffix(".."), !text.hasSuffix("etc."), !text.contains(#/\b(\p{L}\.){2,}$/#) else { return text }
+        // Read every time, because the person can change it, and it is small.
+        let counted = (try? Data(contentsOf: habits)).flatMap { try? JSONDecoder().decode([String: [String: Double]].self, from: $0) }
+        // As long as nobody has counted, only a single sentence goes without.
+        let isWithout = counted?["chat"]?["endsWithStop"].map { $0 < 1 / 3 } ?? !text.contains(#/[.?!]\s|\n/#)
+        return isWithout ? String(text.dropLast()) : text
     }
 
     private func tidied(_ text: String, until end: ContinuousClock.Instant?) async -> String {

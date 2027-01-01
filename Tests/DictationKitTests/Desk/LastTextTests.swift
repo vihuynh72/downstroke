@@ -13,7 +13,9 @@ import Testing
         var letsSelect = true, tells = true, takesArrows = true
         /// What the person does at that look, counted from now on, and while somebody selects.
         var atLook: (count: Int, does: (Field) -> Void)?, whileSelecting: (Field) -> Void = { _ in }
-        private(set) var deletes = 0, pastes = 0, arrows = 0
+        private(set) var deletes = 0, pastes = 0, arrows = 0, pasted: [String] = []
+        /// After so many it takes only letters.
+        var mostPastes = Int.max
         let board = NSPasteboard.ofOurOwn()
 
         init() { place.home = Place.Element(node: AXUIElementCreateApplication(2)) }
@@ -60,9 +62,14 @@ import Testing
         private func get(_ event: CGEvent) {
             guard event.type == .keyDown else { return }
             switch Int(event.getIntegerValueField(.keyboardEventKeycode)) {
-            case kVK_ANSI_V:
+            case kVK_ANSI_V where pastes < mostPastes:
                 pastes += 1
-                write(board.string(forType: .string) ?? "")
+                pasted.append(board.string(forType: .string) ?? "")
+                write(pasted.last!)
+            case 0:
+                var units = [UInt16](repeating: 0, count: 20), count = 0
+                event.keyboardGetUnicodeString(maxStringLength: 20, actualStringLength: &count, unicodeString: &units)
+                write(String(decoding: units.prefix(count), as: UTF16.self))
             case kVK_RightArrow:
                 arrows += 1
                 if takesArrows { selected = selected.upperBound + (selected.isEmpty ? 1 : 0)..<selected.upperBound + (selected.isEmpty ? 1 : 0) }
@@ -77,8 +84,14 @@ import Testing
 
     private let field = Field()
     isolated deinit { field.board.releaseGlobally() }
-    private lazy var desk = Desk(reader: field, keyboard: { Keyboard(v: 9, isPlain: true) }, post: field.take, board: field.board, patience: 0.05)
+    private lazy var desk = desk(patience: 0.05)
+    private func desk(patience: Double) -> Desk { Desk(reader: field, keyboard: { Keyboard(v: 9, isPlain: true) }, post: field.take, board: field.board, patience: patience) }
     private var copied: String? { field.board.string(forType: .string) }
+    /// A busy machine may need longer.
+    private func comesBack(_ text: String) async throws -> Bool {
+        for _ in 0..<200 where copied != text { try await Task.sleep(for: .milliseconds(50)) }
+        return copied == text
+    }
 
     /// What the field holds after "old" was written between "before" and "after", somebody has made "now" of it, and "new" was to take its place.
     @Test(arguments: [
@@ -119,8 +132,7 @@ import Testing
         field.selected = 3..<4
         try await desk.replace(with: "Look at it.", at: desk.place())
         #expect(field.all == "Hi. Look at it. Thanks.")
-        for _ in 0..<200 where copied != "my own" { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(copied == "my own")
+        #expect(try await comesBack("my own"))
     }
 
     @Test func takesTheCorrectedTextAway() async throws {
@@ -247,5 +259,75 @@ import Testing
         field.atLook = (3, { $0.place.home = Place.Element(node: AXUIElementCreateApplication(3)) })
         await #expect(throws: DeskError.lastNotFound) { try await desk.replace(with: "Two.", sincePress: .seconds(900)) }
         #expect(field.deletes < 100 && field.pastes == 1 && copied == "Two.")
+    }
+
+    // MARK: Long texts in a terminal
+
+    private static let long = (1...40).map { "Sentence \($0) is here 🌊. " }.joined()
+
+    @Test func cutsOnlyBetweenWords() {
+        let pieces = Desk.pieces(of: Self.long), word = String(repeating: "x", count: 600)
+        #expect(pieces.joined() == Self.long && pieces.count == 2 && pieces.allSatisfy { $0.utf16.count <= 500 && $0.last == " " })
+        #expect(Desk.pieces(of: "\(word) a \(word)") == [word + " ", "a ", word])
+    }
+
+    /// Programs there show a long paste as a few words, which nobody can read or correct.
+    @Test func aLongTextComesInPieces() async throws {
+        (field.tells, field.place.isTerminal) = (false, true)
+        field.board.clearContents()
+        field.board.setString("my own", forType: .string)
+        try await desk.insert(Self.long)
+        #expect(field.all == Self.long && field.pasted == Desk.pieces(of: Self.long))
+        #expect(try await comesBack("my own"))
+        // One of 700 letters can be replaced, because all of it is shown.
+        let text = String(Self.long.prefix(700))
+        try await desk.insert(text)
+        try await desk.replace(with: "Short.", sincePress: .seconds(900))
+        #expect(field.all == Self.long + "Short. ")
+    }
+
+    @Test func elsewhereItIsOnePaste() async throws {
+        try await desk.insert(Self.long)
+        #expect(field.pasted == [Self.long])
+    }
+
+    @Test func thePersonCanCopySomethingMeanwhile() async throws {
+        (field.tells, field.place.isTerminal) = (false, true)
+        // The looks: two before the first piece, and one before the second.
+        field.atLook = (3, { field in
+            DispatchQueue.main.sync {
+                field.board.clearContents()
+                field.board.setString("newer", forType: .string)
+            }
+        })
+        try await desk.insert(Self.long)
+        #expect(field.all == Self.long)
+        #expect(try await comesBack("newer"))
+    }
+
+    @Test func stopsWhenThePersonGoesElsewhereMeanwhile() async throws {
+        (field.tells, field.place.isTerminal) = (false, true)
+        field.atLook = (3, { $0.place.home = Place.Element(node: AXUIElementCreateApplication(3)) })
+        await #expect(throws: DeskError.elsewhere) { try await desk.insert(Self.long) }
+        #expect(field.pasted == Array(Desk.pieces(of: Self.long).prefix(1)) && copied == Self.long)
+    }
+
+    @Test func typesTheRestWhenThereAreNoMorePastes() async throws {
+        (field.tells, field.place.isTerminal, field.mostPastes) = (false, true, 1)
+        try await desk.insert(Self.long)
+        #expect(field.all == Self.long && field.pastes == 1)
+    }
+
+    /// Then nobody can tell when the terminal has taken a piece. It is one paste, which the terminal may hide, so nothing of it is deleted.
+    @Test func somebodyElseWhoReadsTheClipboardMakesItOnePaste() async throws {
+        (field.tells, field.place.isTerminal) = (false, true)
+        // So patient that the other program comes in time on a busy machine too.
+        let text = String(Self.long.prefix(700)) + " ", board = field.board, desk = desk(patience: 50)
+        let history = Task { while !Task.isCancelled { _ = board.string(forType: .string); await Task.yield() } }
+        defer { history.cancel() }
+        try await desk.insert(text)
+        #expect(field.pasted == [text])
+        await #expect(throws: DeskError.lastNotFound) { try await desk.replace(with: "Short.", sincePress: .seconds(900)) }
+        #expect(field.deletes == 0)
     }
 }

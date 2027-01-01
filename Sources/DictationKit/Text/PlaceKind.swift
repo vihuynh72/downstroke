@@ -8,14 +8,14 @@ public enum PlaceKind: String, Sendable {
     case prompt = "prompt for an AI tool", promptInTerminal = "prompt for an AI tool, in a terminal"
     case chat = "chat", mail = "mail", text = "other"
 
-    public init(_ place: Place, page: URL? = nil) {
-        self.init(bundle: place.bundle, window: place.window, page: page, isTerminal: place.isTerminal)
+    public init(_ place: Place) {
+        self.init(bundle: place.bundle, window: place.window, page: place.page, isTerminal: place.isTerminal)
     }
 
     /// `page` is what a browser shows.
     public init(bundle: String, window: String, page: URL?, isTerminal: Bool = false) {
         let app = Self.apps.first { $0.names.contains(where: bundle.hasPrefix) }?.kind, isTerminal = isTerminal || Place.isTerminal(bundle)
-        if let page { self = Self.pages.first { $0.sites.contains { Self.stands(page, on: $0) } }?.kind ?? .text } else
+        if let page, let kind = Self.pages.first(where: { $0.sites.contains { Self.stands(page, on: $0) } })?.kind { self = kind } else
         // A terminal in an app for AI tools is there for one of them.
         if isTerminal { self = app != nil || Self.hasAnAITool(window) ? .promptInTerminal : .shell } else { self = app ?? .text }
     }
