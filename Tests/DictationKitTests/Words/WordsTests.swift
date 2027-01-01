@@ -1,4 +1,4 @@
-import DictationKit
+@testable import DictationKit
 import Foundation
 import Testing
 
@@ -32,7 +32,8 @@ import Testing
         // Another name on the list is not misheard.
         words.learn("Clot", misheard: "Claude Code")
         #expect(try read() == "Claude Code: Clod Coat\nClot\n")
-        #expect(words.alikes().corrected("Ask Clod Coat about it.") == "Ask Claude Code about it.")
+        let names = words.alikes(onScreen: ["Cognee"]).names
+        #expect(names.first { $0.name == "Claude Code" }?.misheard == ["clodcoat"] && names.contains { $0.name == "Cognee" && $0.isGuess })
     }
 
     /// Everything in the list may go along with a request.
