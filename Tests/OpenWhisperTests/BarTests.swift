@@ -53,8 +53,8 @@ import Testing
         bar.state = .hidden
     }
 
-    /// On a machine of its own, because it shows the bar.
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["CI"] != nil)) func onlyTheBarItselfTakesClicks() async throws {
+    /// Only on GitHub's machine, because it shows the real bar. `CI` alone is not enough: somebody may set that on their own Mac.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] != nil)) func onlyTheBarItselfTakesClicks() async throws {
         _ = NSApplication.shared
         let bar = Bar(meter: VoiceMeter())
         func window(at x: CGFloat) -> Int { NSWindow.windowNumber(at: NSPoint(x: x, y: bar.picture.frame.midY), belowWindowWithWindowNumber: 0) }
