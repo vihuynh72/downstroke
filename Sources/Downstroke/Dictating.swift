@@ -54,7 +54,8 @@ final class Dictating {
             },
             look: { place in await ScribeJob(at: place) },
             scribe: { said, job in try await scribe.run(said, with: job, last: await desk.lastText(sincePress: sincePress())) }))
-        let keys = KeyWatch { sign in DispatchQueue.main.async { session.take(sign) } }
+        // Whoever pastes right behind a dictation wants what they had copied themselves.
+        let keys = KeyWatch(onCommand: { Task { await desk.giveBack() } }) { sign in DispatchQueue.main.async { session.take(sign) } }
         (watch, self.watch, self.session, self.bar) = (keys, keys, session, bar)
         session.end = keys.end
         learner.onName = { [weak session] in session?.mention("Learned \($0)", sign: "character.book.closed") }

@@ -30,6 +30,7 @@ final class KeyWatch: @unchecked Sendable {
     private static let leftControlAndCommand = UInt64(NX_DEVICELCTLKEYMASK | NX_DEVICELCMDKEYMASK)
 
     private let mac: Mac
+    private let onCommand: @Sendable () -> Void
     private let onSign: @Sendable (KeySign) -> Void
     private let rules = Mutex(HoldKey())
     /// All modifiers that were down since the last moment without any, and when the first of them came, in nanoseconds since the
@@ -46,9 +47,11 @@ final class KeyWatch: @unchecked Sendable {
     private let lastKey = Atomic<UInt64>(0), lastClick = Atomic<UInt64>(0), clickBefore = Atomic<UInt64>(0)
     private var lastPress: UInt64 { max(lastKey.load(ordering: .relaxed), lastClick.load(ordering: .relaxed)) }
 
-    /// `onSign` runs on the watch's own thread or the main thread, and must return at once.
-    init(mac: Mac = Mac(), onSign: @escaping @Sendable (KeySign) -> Void) {
+    /// `onSign` runs on the watch's own thread or the main thread, and must return at once. So must `onCommand`, which comes when the
+    /// person presses Command, before the letter of a shortcut.
+    init(mac: Mac = Mac(), onCommand: @escaping @Sendable () -> Void = {}, onSign: @escaping @Sendable (KeySign) -> Void) {
         self.mac = mac
+        self.onCommand = onCommand
         self.onSign = onSign
     }
 
@@ -135,6 +138,8 @@ final class KeyWatch: @unchecked Sendable {
             look()
         case (.flagsChanged, kVK_Control), (.flagsChanged, kVK_RightControl):
             take(.control(isDown: withControl), at: time)
+        case (.flagsChanged, kVK_Command), (.flagsChanged, kVK_RightCommand):
+            if event.flags.contains(.maskCommand) { onCommand() }
         case (.flagsChanged, _), (.keyDown, Self.globe):
             break
         // The hot key tells of it, and the app in front does not get it.

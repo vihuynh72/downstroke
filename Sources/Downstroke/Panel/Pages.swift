@@ -18,9 +18,6 @@ final class Pages {
         Page(icon: "person.text.rectangle", name: "Facts about you", title: "Facts about you", file: "about me.txt",
              hint: "Your name, your people and your projects, one on each line"),
     ]
-    /// So many letters go along with an order.
-    static let longest = 5_000
-
     /// The one that is open, by its number.
     private(set) var number: Int?
     /// What stands on it now.
@@ -91,8 +88,8 @@ struct PageView: View {
                     Image(systemName: page.icon).font(.system(size: 14, weight: .medium)).frame(width: 20).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(pages.note)
-                        if pages.text.count > Pages.longest {
-                            Text("Scribe reads the first \(Pages.longest.formatted()) letters, and this page has \(pages.text.count.formatted())").foregroundStyle(Ink.ink)
+                        if pages.text.count > ScribeJob.longestPage {
+                            Text("Scribe reads the first \(ScribeJob.longestPage.formatted()) letters, and this page has \(pages.text.count.formatted())").foregroundStyle(Ink.ink)
                         }
                     }
                     .font(Ink.words)
