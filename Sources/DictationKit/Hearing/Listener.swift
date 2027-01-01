@@ -27,8 +27,9 @@ public actor Listener {
                                       _ onFailure: @escaping @Sendable (String) -> Void) -> any SoundSource = {
             Microphone(onAudio: $0, onFailure: $1)
         }
-        /// How long the model stays in memory after the last dictation.
-        public var modelStays = Duration.seconds(600)
+        /// How long the model stays in memory after the last dictation. macOS deletes its prepared files when the disk gets full, and
+        /// without them loading it again takes 5 to 20 seconds instead of a fifth of one.
+        public var modelStays = Duration.seconds(86_400)
 
         public init() {}
     }
