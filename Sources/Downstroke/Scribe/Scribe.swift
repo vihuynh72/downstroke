@@ -10,7 +10,7 @@ final class Scribe {
 
     /// `patience` is how long Claude may take for the first word, and from one piece of the text to the next. After that `small` writes.
     init(claude: any DriverSource = ClaudePlan(model: "claude-sonnet-5-6", effort: "low", system: ScribeJob.rules,
-                                               folder: .applicationSupportDirectory.appending(path: "openwhisper/claude")),
+                                               folder: .applicationSupportDirectory.appending(path: "Downstroke/claude")),
          patience: Duration = .seconds(6), small: @escaping @Sendable (ScribeJob) async -> ScribeAnswer? = { await SmallScribe.run($0) }) {
         (self.claude, self.patience, self.small) = (claude, patience, small)
     }
@@ -27,9 +27,15 @@ final class Scribe {
             let answer = await small(job)
             try Task.checkCancellation()
             guard var answer else { throw trouble }
-            answer.trouble = trouble.localizedDescription
+            answer.trouble = "The small model wrote this, because \(Self.reason(trouble))"
             return answer
         }
+    }
+
+    /// Without any advice, for whoever tries again gets the text twice.
+    private static func reason(_ trouble: DriverError) -> String {
+        if case .limit = trouble { return "your Claude plan is used up" }
+        return String(trouble.localizedDescription.prefix { !".:".contains($0) })
     }
 
     private func text(for job: ScribeJob) async throws -> String {
@@ -51,7 +57,7 @@ final class Scribe {
             // For a task that was cancelled the pieces just end, in the middle of the text.
             try Task.checkCancellation()
         } catch is CancellationError where !Task.isCancelled {
-            throw DriverError.failed("Claude did not answer in time. Try again.")
+            throw DriverError.failed("Claude took too long. Try again.")
         }
         return text
     }

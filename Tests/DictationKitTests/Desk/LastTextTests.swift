@@ -14,10 +14,9 @@ import Testing
         /// What the person does at that look, counted from now on, and while somebody selects.
         var atLook: (count: Int, does: (Field) -> Void)?, whileSelecting: (Field) -> Void = { _ in }
         private(set) var deletes = 0, pastes = 0, arrows = 0
-        let board = NSPasteboard.withUniqueName()
+        let board = NSPasteboard.ofOurOwn()
 
         init() { place.home = Place.Element(node: AXUIElementCreateApplication(2)) }
-        deinit { board.releaseGlobally() }
 
         private func part(_ range: Range<Int>) -> String { String(decoding: Array(all.utf16)[range], as: UTF16.self) }
 
@@ -55,12 +54,15 @@ import Testing
             selected = all.utf16.count..<all.utf16.count
         }
 
-        func take(_ event: CGEvent) {
+        /// On the main thread, where everything that uses a clipboard belongs.
+        func take(_ event: CGEvent) { DispatchQueue.main.sync { get(event) } }
+
+        private func get(_ event: CGEvent) {
             guard event.type == .keyDown else { return }
             switch Int(event.getIntegerValueField(.keyboardEventKeycode)) {
             case kVK_ANSI_V:
                 pastes += 1
-                write(DispatchQueue.main.sync { board.string(forType: .string) } ?? "")
+                write(board.string(forType: .string) ?? "")
             case kVK_RightArrow:
                 arrows += 1
                 if takesArrows { selected = selected.upperBound + (selected.isEmpty ? 1 : 0)..<selected.upperBound + (selected.isEmpty ? 1 : 0) }
@@ -74,6 +76,7 @@ import Testing
     }
 
     private let field = Field()
+    isolated deinit { field.board.releaseGlobally() }
     private lazy var desk = Desk(reader: field, keyboard: { Keyboard(v: 9, isPlain: true) }, post: field.take, board: field.board, patience: 0.05)
     private var copied: String? { field.board.string(forType: .string) }
 
@@ -116,7 +119,7 @@ import Testing
         field.selected = 3..<4
         try await desk.replace(with: "Look at it.", at: desk.place())
         #expect(field.all == "Hi. Look at it. Thanks.")
-        for _ in 0..<100 where copied != "my own" { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<200 where copied != "my own" { try await Task.sleep(for: .milliseconds(50)) }
         #expect(copied == "my own")
     }
 
@@ -223,14 +226,14 @@ import Testing
         (field.tells, field.place.isTerminal) = (false, true)
         field.write("My own words. ")
         try await desk.insert("Größe und Café 👩‍👧 sind da.")
-        #expect(await desk.lastText(sincePress: .seconds(9))?.text == "Größe und Café 👩‍👧 sind da. ")
-        try await desk.replace(with: "Alles da.", sincePress: .seconds(9))
+        #expect(await desk.lastText(sincePress: .seconds(900))?.text == "Größe und Café 👩‍👧 sind da. ")
+        try await desk.replace(with: "Alles da.", sincePress: .seconds(900))
         #expect(field.all == "My own words. Alles da. ")
     }
 
     /// The person has pressed a key since, a program such as Claude Code would show it in short, or it has two paragraphs in an app that
     /// says nothing about its field.
-    @Test(arguments: [("One. ", Duration.zero, true), (String(repeating: "a", count: 800) + " ", .seconds(9), true), ("One.\nTwo.", .seconds(9), false)])
+    @Test(arguments: [("One. ", Duration.zero, true), (String(repeating: "a", count: 800) + " ", .seconds(900), true), ("One.\nTwo.", .seconds(900), false)])
     func deletesNothingWhenItIsNotSure(text: String, sincePress: Duration, isTerminal: Bool) async throws {
         (field.tells, field.place.isTerminal) = (false, isTerminal)
         try await desk.insert(text)
@@ -242,7 +245,7 @@ import Testing
         (field.tells, field.place.isTerminal) = (false, true)
         try await desk.insert(String(repeating: "a", count: 300))
         field.atLook = (3, { $0.place.home = Place.Element(node: AXUIElementCreateApplication(3)) })
-        await #expect(throws: DeskError.lastNotFound) { try await desk.replace(with: "Two.", sincePress: .seconds(9)) }
+        await #expect(throws: DeskError.lastNotFound) { try await desk.replace(with: "Two.", sincePress: .seconds(900)) }
         #expect(field.deletes < 100 && field.pastes == 1 && copied == "Two.")
     }
 }

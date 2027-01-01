@@ -5,10 +5,13 @@ import Foundation
 public struct Words: Sendable {
     public var file: URL
 
-    public init(file: URL = .applicationSupportDirectory.appending(path: "openwhisper/words.txt")) { self.file = file }
+    public init(file: URL = .applicationSupportDirectory.appending(path: "Downstroke/words.txt")) { self.file = file }
 
     /// Without the wrong spellings.
     public var all: [String] { (lines ?? []).compactMap { Self.parsed($0)?.name } }
+
+    /// Each name with the spellings that it was mistaken for. Those that happened only once do not count yet.
+    public var spellings: [(name: String, misheard: [String], once: [String])] { (lines ?? []).compactMap(Self.parsed) }
 
     /// Finds them in a text by their sound, and also the names that stand on the screen right now.
     public func alikes(onScreen: [String] = []) -> SoundAlikes {
@@ -21,15 +24,16 @@ public struct Words: Sendable {
         write(lines.filter { Self.parsed($0)?.name != name })
     }
 
+    /// An app may put the list into what it asks a model, so nothing that reads like an order may get in.
+    public static func isFit(_ name: String) -> Bool {
+        name.count <= 40 && name.split(separator: " ").count <= 4 && name.allSatisfy { $0.isLetter || $0.isNumber || " -'.&+".contains($0) }
+    }
+
     /// What is there already changes nothing. A spelling that is not sure counts once it is learned for the second time.
     public func learn(_ name: String, misheard: String? = nil, isSure: Bool = true) {
-        // An app may put the list into what it asks a model, so nothing that reads like an order may get in.
-        func isFit(_ text: String) -> Bool {
-            text.count <= 40 && text.split(separator: " ").count <= 4 && text.allSatisfy { $0.isLetter || $0.isNumber || " -'.&+".contains($0) }
-        }
         func isSame(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
-        guard isFit(name), var lines else { return }
-        let words = lines.map(Self.parsed), spelling = misheard.flatMap { new in isFit(new) && !words.contains { isSame($0?.name ?? "", new) } ? new : nil }
+        guard Self.isFit(name), var lines else { return }
+        let words = lines.map(Self.parsed), spelling = misheard.flatMap { new in Self.isFit(new) && !words.contains { isSame($0?.name ?? "", new) } ? new : nil }
         if let i = words.firstIndex(where: { isSame($0?.name ?? "", name) }), let word = words[i] {
             guard let spelling, !word.misheard.contains(where: { isSame($0, spelling) }) else { return }
             let isSecond = word.once.contains { isSame($0, spelling) }

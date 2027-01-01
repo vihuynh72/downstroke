@@ -2,7 +2,7 @@ import DictationKit
 import Foundation
 import Testing
 import os
-@testable import OpenWhisper
+@testable import Downstroke
 
 /// A microphone that hears a quiet room at once or once it is told to, or does not open.
 private final class Room: SoundSource {

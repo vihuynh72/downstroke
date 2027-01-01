@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import OpenWhisper
+@testable import Downstroke
 
 @MainActor @Suite struct AppDelegateTests {
     /// An icon that could not be read would leave an empty place in the menu bar, and no way to quit.

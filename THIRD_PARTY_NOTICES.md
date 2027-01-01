@@ -1,6 +1,6 @@
 # Third-party code
 
-openwhisper is MIT licensed. It uses what is listed here.
+Downstroke is MIT licensed. It uses what is listed here.
 
 ## OsmoDive
 

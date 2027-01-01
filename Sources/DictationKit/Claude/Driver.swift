@@ -23,6 +23,7 @@ public protocol DriverSource: Sendable {
     func next() async throws -> any Driver
 }
 
+/// One line each. The first sentence says what is wrong, and the second what to do about it.
 public enum DriverError: LocalizedError, Equatable {
     /// The program or the key that this model needs is not there. Holds what to do about it.
     case missing(String)
