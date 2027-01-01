@@ -34,7 +34,9 @@ final class EscapeKey {
             keys = (isTaken ? Self.modifiers : []).map { modifiers in
                 var key: EventHotKeyRef?
                 let id = EventHotKeyID(signature: Self.signature, id: UInt32(modifiers))
-                RegisterEventHotKey(UInt32(kVK_Escape), UInt32(modifiers), id, GetApplicationEventTarget(), 0, &key)
+                // Only for us. Other apps that have taken Escape as well, such as Clear Dive, get it back afterwards.
+                RegisterEventHotKey(UInt32(kVK_Escape), UInt32(modifiers), id, GetApplicationEventTarget(),
+                                    OptionBits(kEventHotKeyExclusive), &key)
                 return key
             }
         }

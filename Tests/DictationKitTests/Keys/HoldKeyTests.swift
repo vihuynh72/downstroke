@@ -152,17 +152,44 @@ import Testing
 
     @Test func aHoldWithBothKeysEndsWithFn() {
         let holds = ["FC fc", "FC cf", "CF fc", "CF cf", "FCc f", "CFc f", "FCcC fc", "FCcC cf", "FCfcFC fc", "CFfF cf", "FCc Cc f"]
-        // Control was only tapped, in a first touch and in the hold after it, or long after the beginning.
-        let taps = ["FCcfFCc f", "CFcfCFc f", "F Cfc", "F Ccf"]
+        // Control was only tapped, in a first touch and in the hold after it.
+        let taps = ["FCcfFCc f", "CFcfCFc f"]
         for keys in holds + taps { for speed in speeds {
             #expect(signs(keys, step: speed) == scribe(keys) + [.finish], "\(keys) at \(speed)")
         } }
+    }
+
+    /// Control is right beside Fn, and a Control click is not meant for Scribe either.
+    @Test func aSecondAfterFnControlIsASlip() {
+        for keys in ["F Cfc", "F Ccf", "F C fc", "F C cf", "F CcCc f"] { for speed in speeds {
+            #expect(signs(keys, step: speed) == [.begin(.dictate), .finish], "\(keys) at \(speed)")
+        } }
+        #expect(signs([(0, press), (0.99, control), (9, .release)]) == [.begin(.dictate), .change(.scribe), .finish])
+        #expect(signs([(0, press), (1, control), (9, .release)]) == [.begin(.dictate), .finish])
+    }
+
+    /// Both keys touched by mistake, and then only Fn held.
+    @Test func aHoldAfterATouchDecidesForItself() {
+        for keys in ["FCfcF f", "FCcfF f", "CFfcF f", "CFcfF f"] { for speed in speeds {
+            #expect(signs(keys, step: speed) == scribe(keys) + [.change(.dictate), .finish], "\(keys) at \(speed)")
+        } }
+        let touch: [Happening] = [(0, pressWithControl), (0.12, .control(isDown: false)), (0.14, .release), (0.42, press)]
+        #expect(signs(touch + [(0.71, isHeld)]) == [.begin(.scribe)])
+        #expect(signs(touch + [(0.72, isHeld)]) == [.begin(.scribe), .change(.dictate)])
+        // Also when nobody has looked meanwhile.
+        #expect(signs(touch + [(9, .release)]) == [.begin(.scribe), .change(.dictate), .finish])
     }
 
     /// Fn comes up first and goes down last, so it pauses for longer than the person.
     @Test func thePauseIsTheOneBetweenTheTwoPresses() {
         #expect(signs([(0, pressWithControl), (0.1, .release), (0.15, .control(isDown: false)), (0.48, control),
                        (0.55, pressWithControl), (0.65, .release)]) == [.begin(.scribe), .lock])
+    }
+
+    /// On a busy Mac. macOS says already that Fn is down.
+    @Test func aSecondPressThatIsToldLateStillCounts() {
+        #expect(signs([(0, press), (0.1, .release), (0.46, isHeld), (0.3, press), (0.4, .release)]) == [.begin(.dictate), .lock])
+        #expect(signs([(0, press), (0.1, .release), (0.46, isHeld), (0.6, isUp)]) == [.begin(.dictate), .cancel])
     }
 
     // MARK: Other keys
@@ -183,12 +210,25 @@ import Testing
     }
 
     @Test func onesHandsAreFreeToTypeAfterTwoTaps() {
-        #expect(signs(twice + [(3, letter), (4, letter), (5, press)]) == [.begin(.dictate), .lock, .finish])
+        #expect(signs(twice + [(3, letter), (4, letter), (5, press), (5.1, .release)]) == [.begin(.dictate), .lock, .finish])
+    }
+
+    /// A MacBook has page down, forward delete and the like only together with Fn.
+    @Test func withFreeHandsFnAndAnotherKeyGoOn() {
+        let pageDown: [Happening] = [(30, press), (30.1, letter), (30.2, letter), (31, isHeld), (32, letter), (33, .release)]
+        #expect(signs(twice + pageDown + [(34, isUp)]) == [.begin(.dictate), .lock])
+        #expect(signs(twice + pageDown + [(40, press), (40.1, .release)]) == [.begin(.dictate), .lock, .finish])
+    }
+
+    @Test func withFreeHandsFnEndsItWhenItComesUpOrIsHeld() {
+        #expect(signs(twice + [(30, press), (30.29, isHeld)]) == [.begin(.dictate), .lock])
+        #expect(signs(twice + [(30, press), (30.3, isHeld), (31, .release)]) == [.begin(.dictate), .lock, .finish])
+        #expect(signs(twice + [(30, press), (30.1, .release)]) == [.begin(.dictate), .lock, .finish])
     }
 
     @Test func withFreeHandsControlIsOnlyTyping() {
-        #expect(signs(twice + [(3, control), (3.1, letter), (3.2, .control(isDown: false)), (5, control), (5.1, pressWithControl)])
-            == [.begin(.dictate), .lock, .finish])
+        #expect(signs(twice + [(3, control), (3.1, letter), (3.2, .control(isDown: false)), (5, control), (5.1, pressWithControl),
+                               (5.2, .release)]) == [.begin(.dictate), .lock, .finish])
     }
 
     @Test func escapeAlwaysCancels() {
@@ -212,6 +252,18 @@ import Testing
     @Test func macOSIsNotBelievedAboutAKeyItNeverSaw() {
         #expect(signs([(0, press), (0.05, isUp), (3, isUp)]) == [.begin(.dictate)])
         #expect(signs([(0, press), (0.05, isUp), (3, isUp), (4, .release)]) == [.begin(.dictate), .finish])
+    }
+
+    /// Somebody was called away. Everything in the room would be recorded until the next press.
+    @Test func afterAQuarterOfAnHourItEndsByItself() {
+        #expect(signs(twice + [(899, isUp)]) == [.begin(.dictate), .lock])
+        #expect(signs(twice + [(899, isUp), (900, isUp), (901, isUp)]) == [.begin(.dictate), .lock, .cancel])
+        #expect(signs([(0, press), (0.1, isHeld), (899, isHeld), (900, isHeld), (901, .release)]) == [.begin(.dictate), .cancel])
+        #expect(signs([(0, press), (900, isUp)]) == [.begin(.dictate), .cancel])
+        #expect(signs([(0, press), (0.1, .release), (1, isHeld), (900, isHeld)]) == [.begin(.dictate), .cancel])
+        // Each dictation has its own.
+        #expect(signs([(0, press), (1, .release), (2000, press), (2001, isHeld), (2002, .release)])
+            == [.begin(.dictate), .finish, .begin(.dictate), .finish])
     }
 
     @Test func withoutAnyReleaseTheNextPressEndsIt() {
@@ -245,6 +297,7 @@ import Testing
             #expect(key.isListening)
         }
         _ = key.take(press, at: 5)
+        _ = key.take(.release, at: 5.1)
         #expect(!key.isListening)
     }
 }

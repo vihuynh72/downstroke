@@ -258,6 +258,26 @@ private final class Keyboard: @unchecked Sendable {
         #expect(keys.watch.sincePress < .seconds(10))
     }
 
+    /// It would look as if they had put the cursor somewhere else.
+    @Test func aClickOnTheBarIsNotAPressOfThePerson() {
+        keys.send(.leftMouseDown, at: 0)
+        keys.watch.forgetClick()
+        #expect(keys.watch.sincePress > .seconds(10))
+    }
+
+    @Test(arguments: [CGEventType.keyDown, .leftMouseDown]) func whatWasPressedBeforeTheClickOnTheBarCounts(type: CGEventType) {
+        keys.send(type, kVK_ANSI_A, at: 1)
+        keys.send(.leftMouseDown, at: 2)
+        keys.watch.forgetClick()
+        #expect(keys.watch.sincePress < .seconds(10))
+    }
+
+    @Test func voiceOverPressesTheBarWithoutAClick() {
+        keys.send(.leftMouseDown, at: 0)
+        keys.watch.forgetClick(at: .now() + 2)
+        #expect(keys.watch.sincePress < .seconds(10))
+    }
+
     // MARK: Nothing keeps it listening
 
     @Test func noticesThatTheReleaseGotLost() {
@@ -280,6 +300,7 @@ private final class Keyboard: @unchecked Sendable {
     @Test func aSingleTapEndsWithoutAnotherKey() {
         keys.turn(kVK_Function, fn, at: 0)
         keys.turn(kVK_Function, at: 0.1)
+        keys.isHeld = false
         keys.watch.look()
         #expect(keys.signs == [.begin(.dictate), .cancel])
     }
