@@ -115,7 +115,7 @@ final class Panel: NSObject, NSWindowDelegate {
         case ([], kVK_Space): .open
         case ([], kVK_Escape): .leave
         case (.command, kVK_Delete): .delete
-        case (.command, _): ["p": .play, "e": .correct, "z": .undo, ",": .settings][event.charactersIgnoringModifiers]
+        case (.command, _): ["p": .play, "e": .correct, "z": .undo, "o": .file, ",": .settings][event.charactersIgnoringModifiers]
         default: nil
         }
     }

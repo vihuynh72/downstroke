@@ -7,7 +7,7 @@ import Observation
 @MainActor @Observable
 final class PanelModel {
     enum Key {
-        case up, down, pageUp, pageDown, take, open, leave, play, correct, delete, undo, settings
+        case up, down, pageUp, pageDown, take, open, leave, play, correct, delete, undo, file, settings
 
         /// Whether it goes on through the rows while nobody lets go of it. The others would delete one after the other.
         var moves: Bool { [.up, .down, .pageUp, .pageDown].contains(self) }
@@ -149,15 +149,14 @@ final class PanelModel {
             if key == .take { save() } else if key == .leave { correction = nil } else { return false }
             return true
         }
+        if settings.page != nil, key != .settings { return settings.press(key, isHeld: isHeld) }
         switch key {
-        case _ where settings.page != nil: break
         case .open where !choice.isAmongRows, .delete where !choice.isAmongRows, .undo where bin.id == nil: return false
-        default: break
-        }
-        if isHeld, !key.moves { return true }
-        if key == .settings || settings.page != nil {
-            key == .settings ? toggleSettings() : settings.press(key)
+        case _ where isHeld && !key.moves: return true
+        case .settings:
+            toggleSettings()
             return true
+        default: break
         }
         guard let looking else { act(key); return true }
         // Whoever is quick presses it before the search is through.
@@ -182,7 +181,7 @@ final class PanelModel {
         case .correct: row.map(correct)
         case .delete: row.map(delete)
         case .undo: undo()
-        case .settings: break
+        case .file, .settings: break
         }
     }
 

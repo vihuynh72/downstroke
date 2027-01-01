@@ -13,7 +13,14 @@ struct PanelView: View {
         VStack(spacing: 0) {
             if panel.settings.page == nil { find } else { title }
             Ink.raised.frame(height: 1)
-            Group { if panel.settings.page == nil { list } else { SettingsView(settings: panel.settings) } }.frame(maxHeight: .infinity)
+            Group {
+                switch panel.settings.page {
+                case nil: list
+                case .names: NamesView(names: panel.settings.names)
+                default: SettingsView(settings: panel.settings)
+                }
+            }
+            .frame(maxHeight: .infinity)
             Ink.raised.frame(height: 1)
             foot
         }
@@ -29,24 +36,35 @@ struct PanelView: View {
     private var find: some View {
         HStack(spacing: 12) {
             Image(nsImage: AppDelegate.icon ?? NSImage()).foregroundStyle(Ink.muted).frame(width: 20).accessibilityHidden(true)
-            TextField("Find what you said", text: $panel.words, prompt: Text("Find what you said").foregroundStyle(Ink.muted))
-                .textFieldStyle(.plain).font(Ink.find).tint(Ink.ink)
-                .focused($isTyping).onAppear { isTyping = true }
-                .accessibilityLabel("Find what you said")
+            field("Find what you said", $panel.words)
         }
         .padding(.horizontal, 20).frame(height: Self.top)
     }
 
+    private func field(_ hint: String, _ text: Binding<String>) -> some View {
+        TextField(hint, text: text, prompt: Text(hint).foregroundStyle(Ink.muted))
+            .textFieldStyle(.plain).font(Ink.find).tint(Ink.ink)
+            .focused($isTyping).onAppear { isTyping = true }
+            .accessibilityLabel(hint)
+    }
+
+    /// The way back, and what the page is called or what is looked for there.
     private var title: some View {
-        Button(action: panel.settings.back) {
-            HStack(spacing: 12) {
-                Image(systemName: "chevron.left").font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.muted).frame(width: 20)
-                Text(panel.settings.title).font(Ink.find)
-                Spacer()
+        HStack(spacing: 0) {
+            Button(action: panel.settings.back) {
+                HStack(spacing: 12) {
+                    Image(systemName: "chevron.left").font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.muted).frame(width: 20)
+                    if panel.settings.page != .names {
+                        Text(panel.settings.title).font(Ink.find)
+                        Spacer()
+                    }
+                }
+                .padding(.leading, 20).padding(.trailing, 12).frame(height: Self.top).contentShape(.rect)
             }
-            .padding(.horizontal, 20).frame(height: Self.top).contentShape(.rect)
+            .buttonStyle(.plain).accessibilityLabel("Back from \(panel.settings.title)")
+            if panel.settings.page == .names { field("Find or add a name", Bindable(panel.settings.names).typed) }
+            if panel.settings.file != nil { Signs(signs: [.init("square.and.pencil", "Open the file", "⌘O", act: panel.settings.openFile)]).padding(.trailing, 12) }
         }
-        .buttonStyle(.plain).accessibilityLabel("Back from \(panel.settings.title)")
     }
 
     @ViewBuilder private var list: some View {
