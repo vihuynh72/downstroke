@@ -14,7 +14,7 @@ jobs:
     # Side by side, because each of them compiles the speech library for itself.
     strategy:
       matrix:
-        script: [check.sh, build.sh]
+        script: [check.sh, build.sh, iPhone/check.sh]
     name: ${{ matrix.script }}
     runs-on: xcode-27
     env:
