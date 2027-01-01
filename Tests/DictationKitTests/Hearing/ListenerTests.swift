@@ -234,8 +234,21 @@ private actor Singer: Hearing {
         tape.play(0.2, loud: false)
         let heard = await listener.finish(), reads = await singer.reads
         #expect(heard.text.split(separator: " ").count == 270 && reads.count == 3)
-        // The piece up to the middle of the pause, five seconds on both sides of that, and the rest.
-        #expect(zip(reads, [21.45, 10, 6.55]).allSatisfy { abs($0 - $1) < 0.05 })
+        // What was said before the pause, five seconds on both sides of its middle, and the rest.
+        #expect(zip(reads, [21.4, 10, 6.55]).allSatisfy { abs($0 - $1) < 0.05 })
+    }
+
+    /// Whoever pauses may have finished, so it is read then. If they go on, it is read again with the rest.
+    @Test func theTextIsBegunBeforeTheKeyGoesUp() async throws {
+        let tape = Tape(), singer = Singer(), listener = listener(tape, singer)
+        try await listener.begin()
+        for (syllables, reads) in [(5, 1), (3, 2)] {
+            tape.play(Double(syllables) / 10, loud: true)
+            tape.play(0.3, loud: false)
+            #expect(await soon { await singer.reads.count == reads })
+        }
+        #expect(await listener.finish().text.split(separator: " ").count == 8)
+        #expect(await singer.reads.count == 2)
     }
 
     @Test func aPieceThatCouldNotBeReadIsReadAgain() async throws {

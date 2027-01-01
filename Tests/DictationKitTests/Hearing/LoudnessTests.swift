@@ -36,4 +36,16 @@ import Testing
         // It remembers five seconds.
         #expect(silence(after: voice + [Float](repeating: -60, count: 90)) == 5)
     }
+
+    /// Some microphones send so much at a time that a short word begins and ends in it.
+    @Test func noticesAVoiceInTheMiddleOfWhatComes() {
+        var loudness = Loudness()
+        func hear(_ volumes: [Float]) { loudness.hear(volumes.flatMap { [Float](repeating: $0, count: 320) }) }
+        hear([Float](repeating: 0.001, count: 20))
+        #expect(!loudness.isVoice)
+        hear([0.001, 0.1, 0.1, 0.001, 0.001])
+        #expect(loudness.isVoice && loudness.silence == 0.04)
+        hear([0.001, 0.001])
+        #expect(!loudness.isVoice && loudness.silence == 0.08)
+    }
 }

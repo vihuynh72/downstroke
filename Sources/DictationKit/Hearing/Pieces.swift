@@ -6,18 +6,19 @@ struct Cutter {
     private(set) var loudness = Loudness()
     /// Where the last cut is, and how much has been heard in all.
     private var start = 0, end = 0
-    private var hasVoice = false
+    /// Whether anybody has spoken since the last cut.
+    private(set) var hasVoice = false
 
     /// Takes the next samples. When there is a good place for a cut, it returns where that is, counted from the beginning.
     mutating func hear(_ samples: [Float]) -> Int? {
         loudness.hear(samples)
         end += samples.count
-        let silence = loudness.silence
-        if silence == 0 { hasVoice = true }
+        let length = end - start, silence = loudness.silence
+        if loudness.isVoice { hasVoice = true }
         var cut: Int?
-        if end - start >= Self.shortest, hasVoice, silence >= 0.5 {
+        if length >= Self.shortest, hasVoice, silence >= (length < Self.longest ? 0.5 : 0.2) {
             cut = end - Int(silence / 2 * Double(VoiceMeter.sampleRate))
-        } else if end - start >= Self.longest {
+        } else if length >= Self.longest {
             cut = end - loudness.quietest
         }
         if let cut { (start, hasVoice) = (cut, false) }

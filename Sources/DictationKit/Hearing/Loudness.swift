@@ -9,6 +9,10 @@ struct Loudness {
     /// In dB, the newest last.
     private var levels: [Float] = []
 
+    private var silentFrames = 0
+    /// Whether somebody has spoken in the samples that came last.
+    private(set) var isVoice = false
+
     mutating func hear(_ samples: [Float]) {
         pending += samples
         var used = 0
@@ -18,15 +22,17 @@ struct Loudness {
         }
         pending.removeFirst(used)
         levels.removeFirst(max(0, levels.count - Self.kept))
+        guard used > 0 else { return }
+        // What is hardly louder than the quietest moments is no voice, nor what is far below the voice, which goes on sounding in
+        // an empty room.
+        let sorted = levels.sorted(), limit = max(sorted[sorted.count / 10] + 6, sorted[sorted.count * 9 / 10] - 30)
+        let silent = levels.reversed().prefix { $0 < limit }.count
+        isVoice = silent < min(silentFrames + used / Self.frame, levels.count)
+        silentFrames = silent
     }
 
-    /// The seconds since the last moment that was a voice. What is hardly louder than the quietest moments is none, nor what is far
-    /// below the voice, which goes on sounding in an empty room.
-    var silence: Double {
-        guard !levels.isEmpty else { return 0 }
-        let sorted = levels.sorted(), limit = max(sorted[sorted.count / 10] + 6, sorted[sorted.count * 9 / 10] - 30)
-        return Double(levels.reversed().prefix { $0 < limit }.count) / 50
-    }
+    /// The seconds since the last moment that was a voice.
+    var silence: Double { Double(silentFrames) / 50 }
 
     /// How many samples ago it was quietest, for a tenth of a second.
     var quietest: Int {
