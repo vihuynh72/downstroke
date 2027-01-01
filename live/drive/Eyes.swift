@@ -81,19 +81,42 @@ func words(in node: AXUIElement, depth: Int = 8) -> [String] {
 // MARK: - The app
 
 let theApp = URL(filePath: ProcessInfo.processInfo.environment["APP"] ?? "build/openwhisper.app")
-private(set) var process: Process?
-var pid: pid_t { process?.processIdentifier ?? 0 }
-var isAlive: Bool { process?.isRunning == true }
+let itsName = "dev.vihuynh72.dictation"
+private var process: Process?
+private(set) var pid: pid_t = 0
+var isAlive: Bool { process.map(\.isRunning) ?? (pid != 0 && kill(pid, 0) == 0) }
+/// With OWN=1 macOS opens the app, as it does for a person, and the app needs permissions of its own. Otherwise it is started from
+/// here, and has those of the shell.
+let isOnItsOwn = ProcessInfo.processInfo.environment["OWN"] == "1"
 
 func startApp() {
+    if isOnItsOwn {
+        process = nil
+        if shell("sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' \"select count(*) from access where client='\(itsName)' and auth_value=2\"") != "3" { giveRights() }
+        run("/usr/bin/open", [theApp.path])
+        until(20) { pid = NSRunningApplication.runningApplications(withBundleIdentifier: itsName).first?.processIdentifier ?? 0; return pid != 0 }
+        return note("macOS has opened the app as \(pid)")
+    }
     let new = Process(), log = out.appending(path: "app.log")
     if !FileManager.default.fileExists(atPath: log.path) { FileManager.default.createFile(atPath: log.path, contents: nil) }
     let file = try! FileHandle(forWritingTo: log)
     file.seekToEndOfFile()
     (new.executableURL, new.standardOutput, new.standardError) = (theApp.appending(path: "Contents/MacOS/OpenWhisper"), file, file)
     try! new.run()
-    process = new
-    note("the app runs as \(new.processIdentifier)")
+    (process, pid) = (new, new.processIdentifier)
+    note("the app runs as \(pid)")
+}
+
+/// What a person allows in System Settings, written into the lists of macOS.
+func giveRights() {
+    func allow(_ list: String, _ sudo: String, _ service: String) {
+        let sql = "create temp table t as select * from access limit 1; update t set service='\(service)', client='\(itsName)', client_type=0, csreq=null, auth_value=2, auth_reason=3, indirect_object_identifier='UNUSED', indirect_object_code_identity=null; insert or replace into access select * from t;"
+        let said = shell("\(sudo) sqlite3 \"\(list)\" \"\(sql)\"")
+        if !said.isEmpty { note("       \(service): \(said)") }
+    }
+    for service in ["kTCCServiceAccessibility", "kTCCServicePostEvent", "kTCCServiceListenEvent"] { allow("/Library/Application Support/com.apple.TCC/TCC.db", "sudo", service) }
+    allow("$HOME/Library/Application Support/com.apple.TCC/TCC.db", "", "kTCCServiceMicrophone")
+    shell("sudo killall tccd; sleep 1")
 }
 
 func memory() -> Int { Int(run("/bin/ps", ["-o", "rss=", "-p", "\(pid)"])).map { $0 / 1024 } ?? 0 }
@@ -112,9 +135,9 @@ var bar: Shown? { windows().first { $0.rect.width == 480 && $0.rect.height != 49
 var panel: Shown? { windows().first { $0.rect.height == 490 } }
 
 /// What the bar says, in the words that VoiceOver reads.
-func barWords() -> String {
-    guard isAlive else { return "<the app is gone>" }
-    guard let bar else { return "" }
+func barWords() -> String { isAlive ? barWords(of: pid) : "<the app is gone>" }
+func barWords(of pid: pid_t) -> String {
+    guard let bar = windows(of: pid).first(where: { $0.rect.width == 480 && $0.rect.height != 490 }) else { return "" }
     for window in ax(AXUIElementCreateApplication(pid), kAXWindowsAttribute) as? [AXUIElement] ?? [] {
         var size = CGSize.zero
         guard let value = ax(window, kAXSizeAttribute), AXValueGetValue(value as! AXValue, .cgSize, &size), size == bar.rect.size else { continue }

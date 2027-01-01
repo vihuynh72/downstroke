@@ -24,7 +24,7 @@ func textEdit(_ text: String = "") {
 /// Says something, waits for what comes of it, and writes all of it down. `read` is what stands in the field.
 @discardableResult
 func dictate(_ text: String, _ press: Press = .hold, limit: Double = 90, read: () -> String = field) -> Kept? {
-    let old = read(), before = Set(history().map(\.id))
+    let old = read(), before = Set(history().map(\.id)), change = NSPasteboard.general.changeCount
     wait(0.1)
     talk(text, press)
     let up = now()
@@ -34,7 +34,7 @@ func dictate(_ text: String, _ press: Press = .hold, limit: Double = 90, read: (
     let kept = history().last { !before.contains($0.id) }
     note("       said:    \(text)")
     note("       heard:   \(kept?.heard ?? "<not in the history>")")
-    note("       written: \(read().debugDescription)   \(hasCome ? String(format: "%.2f s after the key", after) : "NOTHING CAME")")
+    note("       written: \(read().debugDescription)   \(hasCome ? String(format: "%.2f s after the key", after) + (NSPasteboard.general.changeCount == change ? ", typed" : ", pasted") : "NOTHING CAME")")
     if let kept { note("       history: \(String(format: "%.1f s", kept.seconds)), \(kept.app), \(kept.window.debugDescription)\(kept.isScribe ? ", Scribe" : "")\(kept.text == kept.heard ? "" : ", text \(kept.text.debugDescription)")") }
     return kept
 }

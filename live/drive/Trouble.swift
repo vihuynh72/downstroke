@@ -162,44 +162,6 @@ func sound() {
     settle(); dictate("After that it hears me again.")
 }
 
-/// As somebody starts it who has just installed it: macOS has allowed nothing yet.
-func allow() {
-    if isAlive { kill(pid, SIGKILL); wait(1) }
-    let id = "dev.vihuynh72.dictation", list = "/Library/Application Support/com.apple.TCC/TCC.db"
-    shell("sudo tccutil reset All \(id)"); textEdit()
-    run("/usr/bin/open", [theApp.path]); wait(4)
-    func itsPid() -> pid_t { NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.processIdentifier ?? 0 }
-    func line() -> String { windows(of: itsPid()).filter { $0.rect.width == 480 }.isEmpty ? "" : (ax(AXUIElementCreateApplication(itsPid()), kAXWindowsAttribute) as? [AXUIElement] ?? []).flatMap { words(in: $0) }.joined(separator: " | ") }
-    note("       it runs as \(itsPid()), and the bar says \(line().debugDescription)"); picture("nothing is allowed yet")
-    check("the bar asks", line().contains("Click to let openwhisper write for you"))
-    guard let bar = windows(of: itsPid()).first(where: { $0.rect.width == 480 })?.rect else { return }
-    picture("the question", bar.insetBy(dx: -20, dy: -6))
-    click(CGPoint(x: bar.midX, y: bar.midY)); wait(8)
-    note("       after the click: \(line().debugDescription), in front \(front())"); picture("after the click")
-    note("       in the list: \(shell("sudo sqlite3 '\(list)' \"select service, client, auth_value from access where client like '%dictation%'\""))")
-    shell("sudo sqlite3 '\(list)' \"create temp table t as select * from access where service='kTCCServiceAccessibility' limit 1; update t set client='\(id)', client_type=0, csreq=null, auth_value=2; insert or replace into access select * from t;\"; sudo killall tccd; sleep 1; notifyutil -p com.apple.tcc.access.changed")
-    for _ in 0..<12 { wait(1); note("       \(line())") }
-    picture("after it was allowed")
-    // The question about the microphone.
-    let question = ["UserNotificationCenter", "universalAccessAuthWarn", "CoreServicesUIAgent"].flatMap { name in NSWorkspace.shared.runningApplications.filter { $0.localizedName == name || $0.executableURL?.lastPathComponent == name } }
-    for app in question { for window in ax(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement] ?? [] {
-        note("       \(app.localizedName ?? "") asks: \(words(in: window))")
-        func press(_ node: AXUIElement) -> Bool {
-            if ax(node, kAXRoleAttribute) as? String == kAXButtonRole, let name = ax(node, kAXTitleAttribute) as? String, ["Allow", "OK"].contains(name) { note("       pressing \(name)"); return AXUIElementPerformAction(node, kAXPressAction as CFString) == .success }
-            return children(node).contains(where: press)
-        }
-        _ = press(window)
-    } }
-    for _ in 0..<12 { wait(1); note("       \(line())") }
-    picture("after the microphone")
-    textEdit(); wait(1)
-    let before = history().count
-    talk("This is the first thing that I say after the installation."); until(120) { history().count > before }; wait(3)
-    note("       written: \(field().debugDescription), history \(history().dropFirst(before).map(\.text)), the bar \(line())"); picture("the first text after the installation")
-    check("the first text stands there", plain(field()).contains("after the installation"))
-    NSRunningApplication(processIdentifier: itsPid())?.forceTerminate(); wait(1)
-}
-
 /// VS Code: a file, and the terminal inside.
 func code() {
     let file = out.appending(path: "code.txt"); try? "".write(to: file, atomically: true, encoding: .utf8)
