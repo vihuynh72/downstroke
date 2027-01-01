@@ -23,6 +23,11 @@ final class PanelModel {
     /// Another number whenever the chosen row has to come into view.
     private(set) var steps = 0
 
+    /// What the key for talking is called right now. While Willow Voice runs, Fn belongs to it.
+    @ObservationIgnored var talkKey = { NSRunningApplication.runningApplications(withBundleIdentifier: "com.seewillow.WillowMac").isEmpty ? "fn" : "right ⌥" }
+    /// Where the rows are, from the upper left corner of the panel.
+    @ObservationIgnored var places: [UUID: CGRect] = [:]
+
     /// The text is on the clipboard, and the panel has done what it is for.
     @ObservationIgnored var onCopy: (Dictation) -> Void = { _ in }
     @ObservationIgnored var onLeave = {}
@@ -40,7 +45,7 @@ final class PanelModel {
 
     /// It opens, and nothing of the last time is left.
     func begin() {
-        (rows, chosen, pointer) = (nil, nil, NSEvent.mouseLocation)
+        (rows, chosen, places, pointer) = (nil, nil, [:], NSEvent.mouseLocation)
         words = ""
         look()
     }

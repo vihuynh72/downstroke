@@ -1,0 +1,124 @@
+import DictationKit
+import SwiftUI
+
+/// What is looked for, the rows, and the foot. Icons stand in one column and words in the next, from top to bottom.
+struct PanelView: View {
+    @Bindable var panel: PanelModel
+    @FocusState private var isTyping: Bool
+
+    static let size = NSSize(width: 480, height: 490)
+    static let top = 52.0, bottom = 44.0, corner = 16.0, inset = 8.0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            find
+            Ink.raised.frame(height: 1)
+            list.frame(maxHeight: .infinity)
+            Ink.raised.frame(height: 1)
+            foot
+        }
+        .font(Ink.text).foregroundStyle(Ink.ink)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .background(Ink.ground, in: shape)
+        .overlay(shape.strokeBorder(Ink.hairline))
+        .onAppear { isTyping = true }
+    }
+
+    private var shape: some InsettableShape { RoundedRectangle(cornerRadius: Self.corner, style: .continuous) }
+
+    private var find: some View {
+        HStack(spacing: 12) {
+            Image(nsImage: AppDelegate.icon ?? NSImage()).foregroundStyle(Ink.muted).frame(width: 20).accessibilityHidden(true)
+            TextField("Find what you said", text: $panel.words, prompt: Text("Find what you said").foregroundStyle(Ink.muted))
+                .textFieldStyle(.plain).font(Ink.find).tint(Ink.ink)
+                .focused($isTyping)
+        }
+        .padding(.horizontal, 20).frame(height: Self.top)
+    }
+
+    @ViewBuilder private var list: some View {
+        if let rows = panel.rows, !rows.isEmpty {
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(rows) { row in
+                            RowView(panel: panel, row: row).onAppear { if row.id == rows.last?.id { panel.more() } }
+                        }
+                    }
+                }
+                .contentMargins(Self.inset, for: .scrollContent).scrollIndicators(.never)
+                .onChange(of: panel.steps) { panel.chosen.map { scroll.scrollTo($0) } }
+            }
+        } else if panel.rows == nil {
+            Color.clear
+        } else if panel.words.isEmpty {
+            HStack(spacing: 8) {
+                Text("Hold")
+                Keycap(panel.talkKey())
+                Text("and talk")
+            }
+            .foregroundStyle(Ink.muted).accessibilityElement(children: .combine)
+        } else {
+            Text("Nothing with these words. Try just one").foregroundStyle(Ink.muted)
+        }
+    }
+
+
+    /// What to press in any app, and what there is beside the texts.
+    private var foot: some View {
+        HStack(spacing: 6) {
+            Keycap(panel.talkKey())
+            Text("Talk").padding(.trailing, 10)
+            Keycap(panel.talkKey())
+            Keycap("⌃")
+            Text("Scribe")
+            Spacer()
+            Signs(signs: [.init("power", "Quit", "⌘Q") { NSApp.terminate(nil) }])
+        }
+        .font(Ink.words).foregroundStyle(Ink.muted)
+        .padding(.leading, 20).padding(.trailing, 12).frame(height: Self.bottom)
+    }
+}
+
+/// A key as it is on the keyboard.
+struct Keycap: View {
+    let name: String
+    init(_ name: String) { self.name = name }
+
+    var body: some View {
+        // Geist has no signs for these keys.
+        Text(name).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.ink)
+            .padding(.horizontal, 6).frame(minWidth: 22, minHeight: 20).fixedSize()
+            .background(Ink.raised, in: .rect(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Ink.hairline))
+    }
+}
+
+/// Icons to press. What the one under the pointer is called, and its key, stand in front of them.
+struct Signs: View {
+    struct Sign {
+        let icon: String, name: String, key: String, act: () -> Void
+        init(_ icon: String, _ name: String, _ key: String, act: @escaping () -> Void) { (self.icon, self.name, self.key, self.act) = (icon, name, key, act) }
+    }
+    let signs: [Sign]
+    @State private var over: String?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if let sign = signs.first(where: { $0.name == over }) {
+                Text(sign.name).foregroundStyle(Ink.ink).padding(.trailing, 8)
+                Keycap(sign.key).padding(.trailing, 6)
+            }
+            ForEach(signs, id: \.name) { sign in
+                Button(action: sign.act) {
+                    Image(systemName: sign.icon).font(.system(size: 13, weight: .medium)).foregroundStyle(over == sign.name ? Ink.ink : Ink.muted)
+                        .frame(width: 28, height: 28).contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .onHover { over = $0 ? sign.name : over == sign.name ? nil : over }
+                .accessibilityLabel(sign.name)
+            }
+        }
+        .font(Ink.words)
+    }
+}
