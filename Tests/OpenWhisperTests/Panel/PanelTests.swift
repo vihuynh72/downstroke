@@ -11,7 +11,7 @@ import Testing
         let long = "one two three four five six seven eight\nnine ten eleven twelve CAFÉ fourteen"
         #expect(String(RowView.line(of: long, finding: " ").characters) == long.replacingOccurrences(of: "\n", with: " "))
         #expect(String(RowView.line(of: long, finding: "four").characters).hasPrefix("one two three"))
-        let line = RowView.line(of: long, finding: "cafe fourt")
+        let line = RowView.line(of: long, finding: "Cafe, fourt.")
         #expect(String(line.characters) == "… eleven twelve CAFÉ fourteen")
         #expect(line.runs.filter { $0.swiftUI.foregroundColor == Ink.ink }.map { String(line[$0.range].characters) } == ["CAFÉ", "fourt"])
     }

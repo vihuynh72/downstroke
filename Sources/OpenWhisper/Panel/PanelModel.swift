@@ -105,8 +105,10 @@ final class PanelModel {
         looking?.cancel()
         looking = Task {
             await writing?.value
-            let found = words.isEmpty ? await archive.recent(most) : await archive.search(words, limit: most)
+            let all = words.isEmpty ? await archive.recent(most) : await archive.search(words, limit: most + 1)
             guard !Task.isCancelled else { return }
+            // Whoever says what they look for has just dictated it, and does not look for that.
+            let others = all.filter { $0.text != words }, found = Array((others.isEmpty ? all : others).prefix(most))
             (rows, looking) = (found, nil)
             if row(chosen) == nil { choose(found.first { $0.id != deleted }) }
         }
