@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    func applicationWillTerminate(_ notification: Notification) { panel.model.finish() }
+
     /// A word being written, without letters: three strokes on a line, and the cursor behind them.
     static let icon = {
         let icon = NSImage(data: Data(#"""

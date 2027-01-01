@@ -52,6 +52,7 @@ final class Panel: NSObject, NSWindowDelegate {
         NSEvent.removeMonitor(clicks)
         (self.clicks, closed) = (nil, .now)
         window.orderOut(nil)
+        model.end()
         // Whoever has opened the app itself has brought it to the front, and there it has nothing else to show.
         if NSApp.isActive { NSWorkspace.shared.menuBarOwningApplication?.activate(from: .current) }
     }
@@ -86,27 +87,32 @@ final class Panel: NSObject, NSWindowDelegate {
         let field = window.firstResponder as? NSTextView
         // A word that is not finished yet belongs to the input method, and so do its keys.
         guard field?.hasMarkedText() != true else { return false }
-        // Somebody who goes through the buttons with the keyboard presses them with Return.
-        if let key = Self.key(of: event), key != .take || field != nil {
-            model.press(key)
-            return true
-        }
+        // Somebody who goes through the buttons with the keyboard presses them with Return or Space.
+        if let key = Self.key(of: event), field != nil || ![.take, .open].contains(key), model.press(key) { return true }
         guard event.modifierFlags.contains(.command), let letter = event.charactersIgnoringModifiers else { return false }
         if letter == "q" { NSApp.terminate(nil) }
         // An app without a menu has no Edit menu, and without one these do nothing.
         let edits = ["v": #selector(NSText.paste), "c": #selector(NSText.copy(_:)), "x": #selector(NSText.cut), "a": #selector(NSText.selectAll)]
+        if letter == "z", let undo = field?.undoManager, undo.canUndo {
+            undo.undo()
+            // SwiftUI would go on with the text from before.
+            field?.didChangeText()
+            return true
+        }
         return edits[letter].map { field?.tryToPerform($0, with: self) == true } ?? false
     }
 
     static func key(of event: NSEvent) -> PanelModel.Key? {
-        guard event.modifierFlags.isDisjoint(with: [.command, .option, .shift, .control]) else { return nil }
-        return switch Int(event.keyCode) {
-        case kVK_UpArrow: .up
-        case kVK_DownArrow: .down
-        case kVK_PageUp: .pageUp
-        case kVK_PageDown: .pageDown
-        case kVK_Return, kVK_ANSI_KeypadEnter: .take
-        case kVK_Escape: .leave
+        switch (event.modifierFlags.intersection([.command, .option, .shift, .control]), Int(event.keyCode)) {
+        case ([], kVK_UpArrow): .up
+        case ([], kVK_DownArrow): .down
+        case ([], kVK_PageUp): .pageUp
+        case ([], kVK_PageDown): .pageDown
+        case ([], kVK_Return), ([], kVK_ANSI_KeypadEnter): .take
+        case ([], kVK_Space): .open
+        case ([], kVK_Escape): .leave
+        case (.command, kVK_Delete): .delete
+        case (.command, _): ["e": .correct, "z": .undo][event.charactersIgnoringModifiers]
         default: nil
         }
     }

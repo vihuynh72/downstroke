@@ -35,7 +35,7 @@ import Testing
     @Test func theLastTextIsOneKeyAway() async throws {
         try await open(["old", "new\nwith two lines"])
         #expect(texts == ["new\nwith two lines", "old"] && chosen == texts[0])
-        panel.press(.take)
+        _ = panel.press(.take)
         #expect(pasteboard.string(forType: .string) == texts[0])
         #expect(heard == [texts[0], "Copied"])
     }
@@ -43,7 +43,7 @@ import Testing
     @Test func whoeverTypesAndPressesReturnAtOnceGetsTheFirstHit() async throws {
         try await open(["call the bank", "a film", "Bank holiday", "the end"])
         panel.words = "bank"
-        panel.press(.take)
+        _ = panel.press(.take)
         await panel.settle()
         for _ in 0..<1000 where heard.last != "Copied" { await Task.yield() }
         #expect(texts == ["Bank holiday", "call the bank"] && pasteboard.string(forType: .string) == "Bank holiday")
@@ -63,7 +63,7 @@ import Testing
         try await open((0..<12).map { "text \($0)" })
         for (key, text) in [(PanelModel.Key.up, 11), (.down, 10), (.pageDown, 2), (.pageDown, 0), (.down, 0), (.pageUp, 8), (.pageUp, 11)] {
             let steps = panel.steps
-            panel.press(key)
+            _ = panel.press(key)
             // It is said aloud and comes into view.
             #expect(chosen == "text \(text)" && heard.last == chosen && panel.steps > steps)
         }
@@ -84,7 +84,7 @@ import Testing
 
     @Test func allOfThemCanBeReached() async throws {
         try await open((0..<250).map { "text \($0)" })
-        panel.press(.down)
+        _ = panel.press(.down)
         for count in [100, 200, 250, 250] {
             #expect(texts.count == count && chosen == "text 248")
             panel.more()
@@ -98,5 +98,112 @@ import Testing
         panel.look()
         await panel.settle()
         #expect(texts == ["second", "first"] && chosen == "first")
+    }
+
+    @Test func spaceOpensARowButNotWhileSomebodyTypes() async throws {
+        try await open(["pull the plug", "pull request"])
+        #expect(panel.press(.open) && panel.opened == panel.chosen)
+        #expect(panel.press(.open) && panel.opened == nil)
+        panel.words = "pull"
+        await panel.settle()
+        #expect(!panel.press(.open) && !panel.press(.delete) && panel.opened == nil && panel.deleted == nil)
+        _ = panel.press(.down)
+        #expect(panel.press(.open) && panel.opened == panel.chosen && chosen == "pull the plug")
+        // The page keys turn the pages of the opened text.
+        _ = panel.press(.pageDown)
+        #expect(panel.pages == 1 && chosen == "pull the plug")
+    }
+
+    @Test func aCorrectionIsKept() async throws {
+        try await open(["ask clock", "other"])
+        _ = panel.press(.down)
+        _ = panel.press(.correct)
+        #expect(panel.correction == "ask clock" && panel.opened == panel.chosen)
+        for key in [PanelModel.Key.up, .down, .pageDown, .open, .delete, .undo] { #expect(!panel.press(key), "\(key) belongs to the text") }
+        panel.correction = "ask Claude"
+        #expect(panel.press(.take) && panel.correction == nil && panel.opened != nil && texts == ["other", "ask Claude"])
+        #expect(try await saved() == ["other", "ask Claude"])
+    }
+
+    @Test(arguments: [("something else", PanelModel.Key.leave), (" \n", .take), ("a text", .take)])
+    func withEscapeOrWithoutWordsNothingIsCorrected(text: String, key: PanelModel.Key) async throws {
+        try await open(["a text"])
+        _ = panel.press(.correct)
+        panel.correction = text
+        #expect(panel.press(key) && panel.correction == nil && panel.writing == nil && texts == ["a text"])
+    }
+
+    @Test func aCorrectionThatWasBegunIsNotLost() async throws {
+        try await open(["two", "one"])
+        let rows = try #require(panel.rows)
+        panel.correct(rows[0])
+        panel.correction = "one, corrected"
+        panel.copy(rows[1])
+        #expect(pasteboard.string(forType: .string) == "two")
+        panel.correct(rows[1])
+        panel.correction = "two, corrected"
+        panel.words = "two"
+        await panel.settle()
+        #expect(panel.correction == nil && texts == ["two, corrected"])
+        #expect(try await saved() == ["one, corrected", "two, corrected"])
+    }
+
+    @Test func aDeletedRowCanComeBack() async throws {
+        try await open(["c", "b", "a"])
+        _ = panel.press(.down)
+        _ = panel.press(.delete)
+        #expect(panel.deleted == panel.rows?[1].id && chosen == "c")
+        // The keys pass over it.
+        _ = panel.press(.up)
+        #expect(chosen == "a")
+        #expect(panel.press(.undo) && panel.deleted == nil && chosen == "b" && !panel.press(.undo))
+        panel.end()
+        #expect(try await saved() == ["a", "b", "c"])
+    }
+
+    @Test func itIsGoneWithTheNextOneOrWhenThePanelCloses() async throws {
+        try await open(["c", "b", "a"])
+        _ = panel.press(.delete)
+        _ = panel.press(.delete)
+        #expect(texts == ["b", "c"] && chosen == "c")
+        #expect(try await saved() == ["b", "c"])
+        panel.end()
+        #expect(try await saved() == ["c"])
+    }
+
+    @Test func theOnlyOneCanBeDeletedToo() async throws {
+        try await open(["a"])
+        _ = panel.press(.delete)
+        #expect(panel.chosen == nil)
+        _ = panel.press(.take)
+        #expect(pasteboard.string(forType: .string) == nil)
+        _ = panel.press(.undo)
+        #expect(chosen == "a")
+    }
+
+    @Test func nothingIsOnItsWayAnyMoreWhenTheAppQuits() async throws {
+        try await open(["stays", "goes"])
+        _ = panel.press(.delete)
+        panel.finish()
+        #expect(try String(contentsOf: folder.appending(path: "texts/2001-01.jsonl"), encoding: .utf8).contains("goes") == false)
+    }
+
+    @Test func whatCouldNotBeWrittenIsSaidAndIsNotShownAsDone() async throws {
+        try await open(["a"])
+        try FileManager.default.setAttributes([.posixPermissions: 0o400], ofItemAtPath: folder.appending(path: "texts/2001-01.jsonl").path)
+        _ = panel.press(.correct)
+        panel.correction = "b"
+        _ = panel.press(.take)
+        await panel.writing?.value
+        await panel.settle()
+        #expect(texts == ["a"] && panel.trouble?.hasPrefix("The correction was not saved: ") == true && heard.contains(panel.trouble ?? "-"))
+        panel.end()
+        #expect(panel.trouble == nil)
+    }
+
+    /// What another start of the app would find.
+    private func saved() async throws -> [String] {
+        await panel.writing?.value
+        return await Archive(folder: folder).recent(9).map(\.text)
     }
 }
