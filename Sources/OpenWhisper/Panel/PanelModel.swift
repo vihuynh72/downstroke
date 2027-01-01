@@ -6,7 +6,7 @@ import Observation
 /// What the panel under the sign in the menu bar shows, and what its keys do.
 @MainActor @Observable
 final class PanelModel {
-    enum Key { case up, down, pageUp, pageDown, take, open, leave, play, correct, delete, undo }
+    enum Key { case up, down, pageUp, pageDown, take, open, leave, play, correct, delete, undo, settings }
 
     /// What is looked for. Without it, all of them are there.
     var words = "" {
@@ -62,7 +62,14 @@ final class PanelModel {
     /// What is on its way to the disk.
     @ObservationIgnored private(set) var writing: Task<Void, Never>?
 
-    init(archive: Archive, pasteboard: NSPasteboard = .general) { (self.archive, self.pasteboard) = (archive, pasteboard) }
+    /// The page that can stand in the place of the texts.
+    let settings: Settings
+
+    init(archive: Archive, settings: Settings, pasteboard: NSPasteboard = .general) {
+        (self.archive, self.settings, self.pasteboard) = (archive, settings, pasteboard)
+        settings.onTrouble = { [weak self] in self?.complain($0) }
+        settings.announce = { [weak self] in self?.announce($0) }
+    }
 
     /// It opens, and nothing of the last time is left.
     func begin() {
@@ -74,6 +81,7 @@ final class PanelModel {
     /// It closes. What was corrected or deleted last counts from now on, and trouble has been seen.
     func end() {
         trouble = nil
+        settings.go(to: nil)
         close()
         remove()
     }
@@ -138,6 +146,10 @@ final class PanelModel {
             if key == .take { save() } else if key == .leave { correction = nil } else { return false }
             return true
         }
+        if key == .settings || settings.page != nil {
+            key == .settings ? toggleSettings() : settings.press(key)
+            return true
+        }
         switch key {
         case .open where !isAmongRows, .delete where !isAmongRows, .undo where deleted == nil: return false
         default: break
@@ -165,7 +177,13 @@ final class PanelModel {
         case .correct: row.map(correct)
         case .delete: row.map(delete)
         case .undo: undo()
+        case .settings: break
         }
+    }
+
+    func toggleSettings() {
+        close()
+        settings.go(to: settings.page == nil ? .all : nil)
     }
 
     /// In an opened text, or in the list.
@@ -265,7 +283,7 @@ final class PanelModel {
         writing = Task.detached { [writing, archive] in
             await writing?.value
             do { try await act(archive) } catch {
-                await self.complain("\(trouble): \((error as NSError).localizedFailureReason ?? error.localizedDescription)")
+                await self.complain("\(trouble): \(error.reason)")
                 await self.look()
             }
         }

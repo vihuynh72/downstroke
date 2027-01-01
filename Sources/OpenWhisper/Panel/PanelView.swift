@@ -11,9 +11,9 @@ struct PanelView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            find
+            if panel.settings.page == nil { find } else { title }
             Ink.raised.frame(height: 1)
-            list.frame(maxHeight: .infinity)
+            Group { if panel.settings.page == nil { list } else { SettingsView(settings: panel.settings) } }.frame(maxHeight: .infinity)
             Ink.raised.frame(height: 1)
             foot
         }
@@ -21,7 +21,6 @@ struct PanelView: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .background(Ink.ground, in: shape)
         .overlay(shape.strokeBorder(Ink.hairline))
-        .onAppear { isTyping = true }
         .onChange(of: panel.correction == nil) { if $1 { isTyping = true } }
     }
 
@@ -32,9 +31,21 @@ struct PanelView: View {
             Image(nsImage: AppDelegate.icon ?? NSImage()).foregroundStyle(Ink.muted).frame(width: 20).accessibilityHidden(true)
             TextField("Find what you said", text: $panel.words, prompt: Text("Find what you said").foregroundStyle(Ink.muted))
                 .textFieldStyle(.plain).font(Ink.find).tint(Ink.ink)
-                .focused($isTyping)
+                .focused($isTyping).onAppear { isTyping = true }
         }
         .padding(.horizontal, 20).frame(height: Self.top)
+    }
+
+    private var title: some View {
+        Button(action: panel.settings.back) {
+            HStack(spacing: 12) {
+                Image(systemName: "chevron.left").font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.muted).frame(width: 20)
+                Text(panel.settings.title).font(Ink.find)
+                Spacer()
+            }
+            .padding(.horizontal, 20).frame(height: Self.top).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityLabel("Back from \(panel.settings.title)")
     }
 
     @ViewBuilder private var list: some View {
@@ -80,7 +91,7 @@ struct PanelView: View {
                 Text("Scribe")
             }
             Spacer()
-            Signs(signs: [.init("power", "Quit", "⌘Q") { NSApp.terminate(nil) }])
+            Signs(signs: [.init("gearshape", "Settings", "⌘,", act: panel.toggleSettings), .init("power", "Quit", "⌘Q") { NSApp.terminate(nil) }])
         }
         .font(Ink.words).foregroundStyle(Ink.muted)
         .padding(.leading, 20).padding(.trailing, 12).frame(height: Self.bottom)

@@ -7,7 +7,7 @@ import Testing
     private let folder = URL.temporaryDirectory.appending(path: "panel-\(UUID().uuidString)")
     private let pasteboard = NSPasteboard.withUniqueName()
     private lazy var archive = Archive(folder: folder)
-    private lazy var panel = PanelModel(archive: archive, pasteboard: pasteboard)
+    private lazy var panel = PanelModel(archive: archive, settings: Settings(defaults: Memory(), mac: .empty), pasteboard: pasteboard)
     private var heard: [String] = []
 
     deinit {
@@ -227,6 +227,23 @@ import Testing
         #expect(panel.opened == panel.chosen && panel.trouble == "There is no sound of this one" && heard.last == panel.trouble)
         _ = panel.press(.play)
         #expect(panel.opened == panel.chosen)
+    }
+
+    @Test func theSettingsTakeTheKeysWhileTheyAreOpen() async throws {
+        var hasLeft = false
+        try await open(["b", "a"])
+        panel.onLeave = { hasLeft = true }
+        for key in [PanelModel.Key.open, .settings, .down, .down] { _ = panel.press(key) }
+        #expect(panel.settings.page == .all && panel.settings.chosen == 2 && chosen == "a" && panel.opened == nil)
+        #expect(heard.last == "Microphone, Automatic")
+        // Escape goes back first, and then away.
+        _ = panel.press(.leave)
+        #expect(panel.settings.page == nil && !hasLeft)
+        _ = panel.press(.leave)
+        #expect(hasLeft)
+        _ = panel.press(.settings)
+        panel.end()
+        #expect(panel.settings.page == nil)
     }
 
     /// What another start of the app would find.
