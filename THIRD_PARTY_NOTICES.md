@@ -14,6 +14,12 @@ Copyright 2026 FlashCUA contributors. [Apache License 2.0](LICENSES/Apache-2.0.t
 
 `Sources/DictationKit/Desk/Keys.swift` is adapted from it: how modifiers are held, and typing in pieces.
 
+## ios-keyboard-dictation
+
+Copyright (c) 2026 Stephan Cilliers. MIT License, with the same words as in [LICENSE](LICENSE). <https://github.com/stephancill/ios-keyboard-dictation>
+
+`iPhone/Keyboard/WebMicrophone.swift` is adapted from it: how a keyboard gets the microphone through a web page.
+
 ## FluidAudio
 
 Copyright Fluid Inference. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://github.com/FluidInference/FluidAudio>
