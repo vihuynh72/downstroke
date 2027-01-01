@@ -38,12 +38,12 @@ import Testing
                                                         characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: UInt16(code))))
         }
         #expect(try key(kVK_DownArrow, [.numericPad, .function]) == .down && key(kVK_Return) == .take && key(kVK_Escape) == .leave)
-        #expect(try key(kVK_Space) == .open && key(kVK_Delete, .command) == .delete && key(kVK_ANSI_P, .command, "p") == .play && key(kVK_ANSI_E, .command, "e") == .correct && key(kVK_ANSI_Z, .command, "z") == .undo)
+        #expect(try key(kVK_Space) == .open && key(kVK_Delete, .command) == .delete && key(kVK_ANSI_P, .command, "p") == .play && key(kVK_ANSI_E, .command, "e") == .correct && key(kVK_ANSI_Z, .command, "z") == .undo && key(kVK_ANSI_Comma, .command, ",") == .settings)
         #expect(try key(kVK_LeftArrow) == nil && key(kVK_DownArrow, .shift) == nil && key(kVK_Return, .shift) == nil && key(kVK_Delete) == nil)
     }
 
     @Test func theCursorIsInTheFieldFromTheStart() async throws {
-        let panel = PanelModel(archive: Archive(folder: .temporaryDirectory.appending(path: "panel-nothing")))
+        let archive = Archive(folder: .temporaryDirectory.appending(path: "panel-nothing")), panel = PanelModel(archive: archive, settings: Settings(mac: .empty))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: PanelView.size), styleMask: .borderless, backing: .buffered, defer: true)
         window.contentView = NSHostingView(rootView: PanelView(panel: panel))
         for _ in 0..<100 where !(window.firstResponder is NSTextView) {

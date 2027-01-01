@@ -11,6 +11,7 @@ final class Panel: NSObject, NSWindowDelegate {
     private let window = KeyWindow(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     /// The row that was copied stays a moment longer than the rest. By then the keyboard is back already, so nobody has to wait.
     private let receipt = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    private var isOpen = false
     private var clicks: Any?
     private var closed = Date.distantPast
 
@@ -33,11 +34,12 @@ final class Panel: NSObject, NSWindowDelegate {
 
     /// macOS takes a click on the sign for one elsewhere first, so an open panel has just closed when this is called.
     func toggle(under sign: NSView?) {
-        if window.isVisible { close() } else if Date.now > closed + 0.5 { open(under: sign) }
+        if isOpen { close() } else if Date.now > closed + 0.5 { open(under: sign) }
     }
 
     func open(under sign: NSView?) {
-        guard !window.isVisible, let screen = sign?.window?.screen ?? NSScreen.main else { return }
+        guard !isOpen, let screen = sign?.window?.screen ?? NSScreen.main else { return }
+        isOpen = true
         receipt.orderOut(nil)
         model.begin()
         window.contentView = NSHostingView(rootView: PanelView(panel: model))
@@ -48,9 +50,9 @@ final class Panel: NSObject, NSWindowDelegate {
 
     private func close() {
         // Going away it stops being the one with the keyboard, which brings it here once more.
-        guard let clicks else { return }
-        NSEvent.removeMonitor(clicks)
-        (self.clicks, closed) = (nil, .now)
+        guard isOpen else { return }
+        clicks.map(NSEvent.removeMonitor)
+        (isOpen, clicks, closed) = (false, nil, .now)
         window.orderOut(nil)
         model.end()
         // Whoever has opened the app itself has brought it to the front, and there it has nothing else to show.
@@ -88,7 +90,8 @@ final class Panel: NSObject, NSWindowDelegate {
         // A word that is not finished yet belongs to the input method, and so do its keys.
         guard field?.hasMarkedText() != true else { return false }
         // Somebody who goes through the buttons with the keyboard presses them with Return or Space.
-        if let key = Self.key(of: event), field != nil || ![.take, .open].contains(key), model.press(key) { return true }
+        let isOnAButton = field == nil && window.firstResponder !== window && window.firstResponder !== window.contentView
+        if let key = Self.key(of: event), !isOnAButton || ![.take, .open].contains(key), model.press(key) { return true }
         guard event.modifierFlags.contains(.command), let letter = event.charactersIgnoringModifiers else { return false }
         if letter == "q" { NSApp.terminate(nil) }
         // An app without a menu has no Edit menu, and without one these do nothing.
@@ -112,7 +115,7 @@ final class Panel: NSObject, NSWindowDelegate {
         case ([], kVK_Space): .open
         case ([], kVK_Escape): .leave
         case (.command, kVK_Delete): .delete
-        case (.command, _): ["p": .play, "e": .correct, "z": .undo][event.charactersIgnoringModifiers]
+        case (.command, _): ["p": .play, "e": .correct, "z": .undo, ",": .settings][event.charactersIgnoringModifiers]
         default: nil
         }
     }
