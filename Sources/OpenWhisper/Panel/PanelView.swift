@@ -22,6 +22,7 @@ struct PanelView: View {
         .background(Ink.ground, in: shape)
         .overlay(shape.strokeBorder(Ink.hairline))
         .onAppear { isTyping = true }
+        .onChange(of: panel.correction == nil) { if $1 { isTyping = true } }
     }
 
     private var shape: some InsettableShape { RoundedRectangle(cornerRadius: Self.corner, style: .continuous) }
@@ -47,7 +48,8 @@ struct PanelView: View {
                     }
                 }
                 .contentMargins(Self.inset, for: .scrollContent).scrollIndicators(.never)
-                .onChange(of: panel.steps) { panel.chosen.map { scroll.scrollTo($0) } }
+                // An opened row has its new height only after this.
+                .onChange(of: panel.steps) { Task { panel.chosen.map { scroll.scrollTo($0) } } }
             }
         } else if panel.rows == nil {
             Color.clear
@@ -67,11 +69,16 @@ struct PanelView: View {
     /// What to press in any app, and what there is beside the texts.
     private var foot: some View {
         HStack(spacing: 6) {
-            Keycap(panel.talkKey())
-            Text("Talk").padding(.trailing, 10)
-            Keycap(panel.talkKey())
-            Keycap("⌃")
-            Text("Scribe")
+            if let trouble = panel.trouble {
+                Image(systemName: "exclamationmark.triangle").font(.system(size: 13, weight: .medium)).frame(width: 20).padding(.trailing, 6)
+                Text(trouble).lineLimit(1).foregroundStyle(Ink.ink)
+            } else {
+                Keycap(panel.talkKey())
+                Text("Talk").padding(.trailing, 10)
+                Keycap(panel.talkKey())
+                Keycap("⌃")
+                Text("Scribe")
+            }
             Spacer()
             Signs(signs: [.init("power", "Quit", "⌘Q") { NSApp.terminate(nil) }])
         }
@@ -91,6 +98,23 @@ struct Keycap: View {
             .padding(.horizontal, 6).frame(minWidth: 22, minHeight: 20).fixedSize()
             .background(Ink.raised, in: .rect(cornerRadius: 5))
             .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Ink.hairline))
+    }
+}
+
+/// Something to press, with the key that does the same.
+struct KeyButton: View {
+    let name: String, key: String, act: () -> Void
+    init(_ name: String, _ key: String, act: @escaping () -> Void) { (self.name, self.key, self.act) = (name, key, act) }
+
+    var body: some View {
+        Button(action: act) {
+            HStack(spacing: 8) {
+                Text(name).font(Ink.words).foregroundStyle(Ink.ink)
+                Keycap(key)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityLabel(name)
     }
 }
 

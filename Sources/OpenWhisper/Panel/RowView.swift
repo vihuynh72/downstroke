@@ -1,33 +1,78 @@
 import DictationKit
 import SwiftUI
 
-/// The app that a text went to, the text in one line, and how long ago.
+/// The app that a text went to, the text in one line, and how long ago. Opened, the text goes on below its first line, and there is
+/// what can be done with it.
 struct RowView: View {
     let panel: PanelModel, row: Dictation
     static let height = 40.0
 
+    private var isOpen: Bool { panel.opened == row.id }
+    private var isChosen: Bool { panel.chosen == row.id }
+
     var body: some View {
-        let isChosen = panel.chosen == row.id
-        HStack(spacing: 12) {
-            AppIcon(bundle: row.bundle, isGrey: !isChosen)
-            Text(Self.line(of: row.text, finding: panel.words)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 8) {
-                if row.isScribe { Image(systemName: "pencil").font(.system(size: 12, weight: .medium)) }
-                Text(Self.ago(row.date)).font(Ink.number)
+        if panel.deleted == row.id { gone } else {
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 12) {
+                    AppIcon(bundle: row.bundle, isGrey: !isChosen).frame(height: Self.height)
+                    if isOpen { WholeText(panel: panel, row: row) } else {
+                        Text(Self.line(of: row.text, finding: panel.words)).lineLimit(1).frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
+                    }
+                    HStack(spacing: 8) {
+                        if row.isScribe { Image(systemName: "pencil").font(.system(size: 12, weight: .medium)) }
+                        Text(Self.ago(row.date)).font(Ink.number)
+                    }
+                    .foregroundStyle(Ink.muted).frame(height: Self.height)
+                }
+                .padding(.leading, 12).padding(.trailing, 32)
+                .accessibilityElement(children: isOpen && panel.correction != nil ? .contain : .ignore)
+                .accessibilityLabel(row.text)
+                .accessibilityValue("\(row.app), \(row.date.formatted(.relative(presentation: .named)))\(row.isScribe ? ", Scribe" : "")")
+                .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction { panel.copy(row) }
+                .accessibilityAction(named: "Correct") { panel.correct(row) }
+                .accessibilityAction(named: "Delete") { panel.delete(row) }
+                .overlay(alignment: .topTrailing) { end }
+                if isOpen { tools }
             }
-            .foregroundStyle(Ink.muted)
+            .background(isChosen ? Ink.raised : .clear, in: .rect(cornerRadius: PanelView.corner - PanelView.inset))
+            .contentShape(.rect)
+            .onTapGesture { if !isOpen || panel.correction == nil { panel.copy(row) } }
+            .onHover { if $0 { panel.point(at: row) } }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { panel.places[row.id] = $0 }
         }
-        .padding(.horizontal, 12).frame(height: Self.height)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.text)
-        .accessibilityValue("\(row.app), \(row.date.formatted(.relative(presentation: .named)))\(row.isScribe ? ", Scribe" : "")")
-        .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { panel.copy(row) }
-        .background(isChosen ? Ink.raised : .clear, in: .rect(cornerRadius: PanelView.corner - PanelView.inset))
-        .contentShape(.rect)
-        .onTapGesture { panel.copy(row) }
-        .onHover { if $0 { panel.point(at: row) } }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { panel.places[row.id] = $0 }
+    }
+
+    private var end: some View {
+        Button { panel.open(row) } label: {
+            Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold))
+                .opacity(isChosen ? 1 : 0).frame(width: 36, height: Self.height).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityLabel(isOpen ? "Close" : "Open")
+    }
+
+    private var tools: some View {
+        HStack(spacing: 16) {
+            Spacer()
+            if panel.correction == nil {
+                Signs(signs: [.init("square.on.square", "Copy", "↩") { panel.copy(row) }, .init("character.cursor.ibeam", "Correct", "⌘E") { panel.correct(row) },
+                              .init("trash", "Delete", "⌘⌫") { panel.delete(row) }])
+            } else {
+                KeyButton("Cancel", "esc") { panel.correction = nil }
+                KeyButton("Save", "↩", act: panel.save).padding(.trailing, 4)
+            }
+        }
+        .padding(.leading, 44).padding(.trailing, 4).padding(.bottom, 8).frame(height: 36)
+    }
+
+    private var gone: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "trash").font(.system(size: 13, weight: .medium)).frame(width: 20)
+            Text("Deleted")
+            Spacer()
+            KeyButton("Undo", "⌘Z", act: panel.undo)
+        }
+        .foregroundStyle(Ink.muted).padding(.horizontal, 12).frame(height: Self.height)
     }
 
     /// A long text is one line too. When something is looked for, the line begins shortly before it, and what was found stands out.
@@ -55,6 +100,38 @@ struct RowView: View {
         case ..<(300 * day): date.formatted(.dateTime.month().day())
         default: date.formatted(.dateTime.month().year())
         }
+    }
+}
+
+/// Up to twelve lines at once. The last one fades when there are more.
+private struct WholeText: View {
+    @Bindable var panel: PanelModel
+    let row: Dictation
+    @FocusState private var isWriting: Bool
+    @State private var position = ScrollPosition()
+    @State private var above = 0.0
+    @State private var below = 0.0
+    private static let most = 250.0
+
+    var body: some View {
+        // What is being corrected is measured here too, so that the field is as high as its text.
+        ScrollView { Text(panel.correction ?? row.text).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading) }
+            .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: [Double].self) { [$0.visibleRect.minY, $0.contentSize.height - $0.visibleRect.maxY] } action: { (above, below) = ($1[0], $1[1]) }
+            .onChange(of: panel.pages) { position.scrollTo(y: max(0, above + Double($1 - $0) * (Self.most - 42))) }
+            .mask { LinearGradient(stops: [.init(color: .black, location: below > 1 ? 0.8 : 1), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom) }
+            .opacity(panel.correction == nil ? 1 : 0)
+            .overlay {
+                if let text = Binding($panel.correction) {
+                    TextEditor(text: text).lineSpacing(3).scrollContentBackground(.hidden).scrollIndicators(.never).tint(Ink.ink)
+                        // The editor of macOS begins its lines five points further in.
+                        .padding(.horizontal, -5)
+                        .focused($isWriting).onAppear { isWriting = true }
+                }
+            }
+            .frame(maxHeight: Self.most).fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 11)
     }
 }
 
