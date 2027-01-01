@@ -15,6 +15,11 @@ final class Keyboard: UIInputViewController {
     private let words = Words(file: Bundle.main.url(forResource: "words", withExtension: "txt") ?? URL(filePath: "/dev/null"))
     private lazy var names = words.alikes()
     private var people: [String] = [], isAttached = false
+    private let dictionary = UITextChecker()
+    /// What is never a slip: their names, and the short forms that they have given to iOS.
+    private var own: [String: String] = [:]
+    /// The letters of the word that is being typed, and what was put right last. What was dictated is not touched.
+    private var typed = "", repaired: (from: String, to: String)?, wanted: Set<String> = []
     private let tap = UIImpactFeedbackGenerator(style: .soft)
     /// What was written last, so that it can be taken back.
     private var last = ""
@@ -51,9 +56,13 @@ final class Keyboard: UIInputViewController {
         Line.hear(.level) { [weak self] in if self?.talk != nil { self?.model.hear(Float($0) / 9_000) } }
         // iOS knows how the people in their contacts are written.
         requestSupplementaryLexicon { [weak self] lexicon in
-            let people = lexicon.entries.map(\.documentText)
-            Task { @MainActor in self?.people = people }
+            let entries = lexicon.entries.map { ($0.userInput, $0.documentText) }
+            Task { @MainActor in
+                self?.people = entries.map(\.1)
+                self?.own.merge(entries.map { ($0.0.lowercased(), $0.1) }) { mine, _ in mine }
+            }
         }
+        own = Dictionary(words.all.filter { !$0.contains(" ") }.map { ($0.lowercased(), $0) }) { first, _ in first }
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -117,20 +126,23 @@ final class Keyboard: UIInputViewController {
 
     private func act(_ act: KeysView.Act) {
         let proxy = textDocumentProxy
+        defer { if act != .press(.shift) { spell(act) } }
         switch act {
         case .press(.text(let text)):
+            if ".,?!;:)".contains(text) { repair(before: text) }
             proxy.insertText(text)
             // A sign is mostly the only one, and letters follow.
             if text == "'" { model.page = .letters }
         case .press(.space):
             let isFullStop = .now < lastSpace + .milliseconds(700) && Typing.isFullStop(after: proxy.documentContextBeforeInput)
-            if isFullStop { proxy.deleteBackward() }
+            if isFullStop { proxy.deleteBackward() } else { repair(before: " ") }
             proxy.insertText(isFullStop ? ". " : " ")
             (lastSpace, model.page) = (.now, .letters)
         case .press(.enter):
+            repair(before: "\n")
             proxy.insertText("\n")
             model.page = .letters
-        case .press(.delete): proxy.deleteBackward()
+        case .press(.delete): if !takeBack() { proxy.deleteBackward() }
         case .deleteWord: for _ in 0..<Typing.lengthOfTheLastWord(in: proxy.documentContextBeforeInput) { proxy.deleteBackward() }
         case .moveCursor(let steps): return proxy.adjustTextPosition(byCharacterOffset: steps)
         case .press(.page(let page)): return model.page = page
@@ -141,6 +153,44 @@ final class Keyboard: UIInputViewController {
             return lastShift = .now
         }
         look()
+    }
+
+    /// Keeps the letters of the word at the cursor.
+    private func spell(_ act: KeysView.Act) {
+        switch act {
+        case .press(.text(let text)) where text.allSatisfy { $0.isLetter || $0 == "'" }: typed += text
+        case .press(.delete): typed = String(typed.dropLast())
+        case .press(.page): break
+        default: typed = ""
+        }
+        // The next word has begun.
+        if !typed.isEmpty, act != .press(.delete) { repaired = nil }
+    }
+
+    /// Puts a slip right as soon as the word is over.
+    private func repair(before end: String) {
+        let proxy = textDocumentProxy, word = typed
+        repaired = nil
+        guard !word.isEmpty, !wanted.contains(word), proxy.autocorrectionType != .no, ![.URL, .emailAddress, .webSearch].contains(proxy.keyboardType ?? .default),
+              proxy.documentContextBeforeInput?.hasSuffix(word) == true, proxy.documentContextAfterInput?.first?.isLetter != true else { return }
+        let all = NSRange(location: 0, length: word.utf16.count)
+        let isKnown = dictionary.rangeOfMisspelledWord(in: word, range: all, startingAt: 0, wrap: false, language: "en_US").location == NSNotFound
+        guard let meant = Repair.meant(by: word, isKnown: isKnown, own: own, guesses: { dictionary.guesses(forWordRange: all, in: word, language: "en_US") ?? [] }) else { return }
+        for _ in word { proxy.deleteBackward() }
+        proxy.insertText(meant)
+        repaired = (word, meant + end)
+    }
+
+    /// Delete right after that means that it was no slip. Then it stays as it was typed.
+    private func takeBack() -> Bool {
+        guard let (from, to) = repaired, textDocumentProxy.documentContextBeforeInput?.hasSuffix(to) == true else { return false }
+        repaired = nil
+        for _ in to { textDocumentProxy.deleteBackward() }
+        textDocumentProxy.insertText(from)
+        wanted.insert(from)
+        // The delete key takes one letter off below.
+        typed = from + " "
+        return true
     }
 
     private func undo() {
@@ -305,7 +355,7 @@ final class Keyboard: UIInputViewController {
             !names.stand(atTheStartOf: text) && Fit.isKnown($0)
         }
         proxy.insertText(text)
-        last = text
+        (last, typed) = (text, "")
         look()
     }
 }

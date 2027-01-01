@@ -36,6 +36,8 @@ This builds the app, signs it with your Apple Development identity if you have o
 
 A keyboard with a Talk button above the letters. One tap to talk, one when you are done, and the text stands at the cursor, in the app you are in. Speech is turned into text on the iPhone.
 
+Every key has the size and the place that it has on the English keyboard of iOS, and slips are put right when a word is over. Delete right after that brings back what you have typed.
+
 It goes on listening while you look something up in another app, until you tap Done. iOS lets only an app do that, not a keyboard, so the first Talk opens Downstroke for a moment and you swipe back. For the next ten minutes Talk works at once. In the app you can choose for how long, or switch it off: then Talk never leaves the app you are in, and stops when you do.
 
 ```sh
