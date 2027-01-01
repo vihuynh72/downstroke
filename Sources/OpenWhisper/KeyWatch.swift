@@ -42,8 +42,9 @@ final class KeyWatch: @unchecked Sendable {
     private var awake: NSObjectProtocol?
     @MainActor private var escapeKey: EscapeKey?
     private let isEscapeTaken = Atomic(false)
-    /// When the person last clicked or pressed a key, in nanoseconds since the Mac started.
-    private let lastPress = Atomic<UInt64>(0)
+    /// When the person last pressed a key, when they last clicked and when before that, in nanoseconds since the Mac started.
+    private let lastKey = Atomic<UInt64>(0), lastClick = Atomic<UInt64>(0), clickBefore = Atomic<UInt64>(0)
+    private var lastPress: UInt64 { max(lastKey.load(ordering: .relaxed), lastClick.load(ordering: .relaxed)) }
 
     /// `onSign` runs on the watch's own thread or the main thread, and must return at once.
     init(mac: Mac = Mac(), onSign: @escaping @Sendable (KeySign) -> Void) {
@@ -67,10 +68,14 @@ final class KeyWatch: @unchecked Sendable {
             userInfo: Unmanaged.passUnretained(self).toOpaque())
         guard tap != nil else { return false }
         timer = CFRunLoopTimerCreateWithHandler(nil, 0, 5, 0, 0) { _ in self.look() }
-        endOnLeaving(NSWorkspace.shared.notificationCenter)
-        // At once, because macOS keeps such news back from an app that is not in front.
-        DistributedNotificationCenter.default().addObserver(
-            self, selector: #selector(leave), name: .init("com.apple.screenIsLocked"), object: nil, suspensionBehavior: .deliverImmediately)
+        let workspace = NSWorkspace.shared.notificationCenter
+        endOnLeaving(workspace)
+        workspace.addObserver(self, selector: #selector(lookNow), name: NSWorkspace.didWakeNotification, object: nil)
+        for (news, action) in [("com.apple.screenIsLocked", #selector(leave)), ("com.apple.screenIsUnlocked", #selector(lookNow))] {
+            // At once, because macOS keeps such news back from an app that is not in front.
+            DistributedNotificationCenter.default().addObserver(
+                self, selector: action, name: .init(news), object: nil, suspensionBehavior: .deliverImmediately)
+        }
         escapeKey = EscapeKey { self.take(.escape, at: ProcessInfo.processInfo.systemUptime) }
         escapeKey?.isTaken = takesEscape
         // macOS lets an app without a window doze, and the key would be late.
@@ -94,6 +99,11 @@ final class KeyWatch: @unchecked Sendable {
     }
 
     @objc private func leave() { end(.cancel) }
+
+    /// The timer stands still while the Mac sleeps, and macOS can have switched the tap off meanwhile.
+    @objc private func lookNow() {
+        if let timer { CFRunLoopTimerSetNextFireDate(timer, CFAbsoluteTimeGetCurrent()) }
+    }
 
     /// While it is set, Escape gives `cancel` and does not reach the app in front.
     @MainActor var takesEscape = false {
@@ -131,11 +141,20 @@ final class KeyWatch: @unchecked Sendable {
         case (.keyDown, kVK_Escape) where isEscapeTaken.load(ordering: .relaxed):
             break
         default:
-            lastPress.store(DispatchTime.now().uptimeNanoseconds, ordering: .relaxed)
+            let now = DispatchTime.now().uptimeNanoseconds
+            guard type == .keyDown else { return clickBefore.store(lastClick.exchange(now, ordering: .relaxed), ordering: .relaxed) }
+            lastKey.store(now, ordering: .relaxed)
             // A key that was down before the talk key goes on repeating, which is no shortcut.
-            guard type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return }
+            guard event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else { return }
             take(.other, at: time)
         }
+    }
+
+    /// The click of this moment was on the bar. It is for talking, and leaves the cursor in the app in front where it was.
+    func forgetClick(at time: DispatchTime = .now()) {
+        // With VoiceOver the bar is pressed without a click, and then the last one was somewhere else.
+        guard time.uptimeNanoseconds < lastClick.load(ordering: .relaxed) + 1_000_000_000 else { return }
+        lastClick.store(clickBefore.load(ordering: .relaxed), ordering: .relaxed)
     }
 
     /// The left Control and Command key, pressed together and let go, ask for the last text once more. With any other key or a
@@ -147,7 +166,7 @@ final class KeyWatch: @unchecked Sendable {
         // Nobody can know then whether another key follows, so it counts as a shortcut.
         if down == Self.leftControlAndCommand, mac.hidesKeys() { chord.keys = .max }
         guard down == 0 else { return }
-        if chord.keys == Self.leftControlAndCommand, lastPress.load(ordering: .relaxed) < chord.start, !mac.isLocked() {
+        if chord.keys == Self.leftControlAndCommand, lastPress < chord.start, !mac.isLocked() {
             take(.again, at: time)
         }
         chord.keys = 0
@@ -161,7 +180,11 @@ final class KeyWatch: @unchecked Sendable {
     }
 
     /// How long the person has not clicked and not pressed a key, other than those for talking.
-    var sincePress: Duration { .nanoseconds(DispatchTime.now().uptimeNanoseconds - lastPress.load(ordering: .relaxed)) }
+    var sincePress: Duration {
+        // First of all, or a key that comes at this very moment would lie ahead.
+        let last = lastPress
+        return .nanoseconds(DispatchTime.now().uptimeNanoseconds - last)
+    }
 
     /// Whether macOS does something of its own when Fn is pressed, such as showing the emoji. An app cannot keep it from that;
     /// the person can, in the settings of the keyboard.

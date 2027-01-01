@@ -43,6 +43,7 @@ final class Dictating {
         session.end = keys.end
         learner.onName = { [weak session] in session?.mention("Learned \($0)", sign: "character.book.closed") }
         bar.onClick = { [weak self] in
+            keys.forgetClick()
             if case .notice(_, _, isButton: true) = bar.model.state { self?.act() } else { session.click() }
         }
         // A browser tells about its fields only some time after the first question, so it is asked as soon as it comes to the front.
