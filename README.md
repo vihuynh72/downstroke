@@ -32,10 +32,22 @@ This builds the app, signs it with your Apple Development identity if you have o
 
 `./check.sh` runs every test.
 
+## On the iPhone
+
+A keyboard with a Talk button above the letters. One tap to talk, one when you are done, and the text stands at the cursor, in the app you are in. Speech is turned into text on the iPhone.
+
+```sh
+iPhone/install.sh        # builds it for your iPhone and installs it
+iPhone/install.sh keep   # and renews it by itself
+```
+
+A free Apple account in Xcode is enough. What it signs works for seven days, so `keep` installs it again every few days, whenever this Mac is on and the iPhone is in the same Wi-Fi. Then open Downstroke on the iPhone, which says what to switch on.
+
 ## The parts
 
 - `DictationKit` is a library: hearing, words, and writing at the cursor. It shows nothing by itself, so other apps can use it.
 - `Downstroke` is the app.
+- `iPhone` is the keyboard, with a small app that sets it up. It uses the words and the clean-up of `DictationKit`.
 
 ## Licence
 
