@@ -56,6 +56,7 @@ final class Session {
         case .lock: talk?.isHandsFree = true
         case .finish: finish()
         case .cancel: cancel()
+        case .again: break
         }
         show()
     }
