@@ -36,6 +36,7 @@ struct Grammar {
     }
 
     var isANoun: Bool { tags[here].tag == .noun }
+    var isAPerson: Bool { tags[here].tag == .personalName }
 
     /// A name needs nothing in front of it, so "the clock", "a better clock" and "Sam's clock" are things. And "ask clock", "clock said"
     /// and "can clock do that?" are about somebody.
