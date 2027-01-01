@@ -17,6 +17,9 @@ let package = Package(
         // A target of its own, so that whoever uses only DictationKit does not build the larger model.
         .target(name: "BigEars", dependencies: ["DictationKit"]),
         .executableTarget(name: "Downstroke", dependencies: ["DictationKit"]),
+        // The keys of the keyboard for the iPhone. Xcode builds the rest of it, in the folder iPhone.
+        .target(name: "Typing", path: "iPhone/Typing"),
+        .testTarget(name: "TypingTests", dependencies: ["Typing"]),
         .testTarget(name: "DictationKitTests", dependencies: ["DictationKit"]),
         .testTarget(name: "BigEarsTests", dependencies: ["BigEars", "DictationKit"]),
         .testTarget(name: "DownstrokeTests", dependencies: ["Downstroke", "DictationKit"]),
