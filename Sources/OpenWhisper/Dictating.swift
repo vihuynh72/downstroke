@@ -68,14 +68,18 @@ final class Dictating {
         // After an update macOS prepares the model for the chip, and that can take half a minute.
         async let model: Void = loadModel()
         var isSettingUp = CommandLine.arguments.contains(App.setsUp), seconds = 0
-        // With single apps chosen, macOS keeps the keys from us.
-        while Reach.now != .everything || !watch.start() {
+        func askForEverything() {
             ask(isSettingUp ? Self.whatToPress : "Click to let openwhisper write for you", sign: "hand.raised") {
                 isSettingUp = true
+                askForEverything()
                 // This puts the app into the list. A program can ask only once, and this one needs that later, so a copy does it.
                 _ = try? Process.run(Bundle.main.executableURL!, arguments: [App.asks])
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
             }
+        }
+        // With single apps chosen, macOS keeps the keys from us.
+        while Reach.now != .everything || !watch.start() {
+            askForEverything()
             try? await Task.sleep(for: .seconds(1))
             seconds += 1
             // Should macOS still give the old answer to this copy of the app, a new one takes over.
