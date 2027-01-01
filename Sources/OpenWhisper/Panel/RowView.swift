@@ -27,9 +27,10 @@ struct RowView: View {
                 .padding(.leading, 12).padding(.trailing, 32)
                 .accessibilityElement(children: isOpen && panel.correction != nil ? .contain : .ignore)
                 .accessibilityLabel(row.text)
-                .accessibilityValue("\(row.app), \(row.date.formatted(.relative(presentation: .named)))\(row.isScribe ? ", Scribe" : "")")
+                .accessibilityValue(Self.spoken(row))
                 .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
                 .accessibilityAction { panel.copy(row) }
+                .accessibilityAction(named: isOpen ? "Close" : "Open") { panel.open(row) }
                 .accessibilityAction(named: "Play") { panel.play(row) }
                 .accessibilityAction(named: "Correct") { panel.correct(row) }
                 .accessibilityAction(named: "Delete") { panel.delete(row) }
@@ -49,7 +50,8 @@ struct RowView: View {
             Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.system(size: 10, weight: .semibold))
                 .opacity(isChosen ? 1 : 0).frame(width: 36, height: Self.height).contentShape(.rect)
         }
-        .buttonStyle(.plain).accessibilityLabel(isOpen ? "Close" : "Open")
+        // The row itself has this among its actions, so that nobody has to stop twice at each.
+        .buttonStyle(.plain).accessibilityHidden(true)
     }
 
     private var tools: some View {
@@ -69,7 +71,7 @@ struct RowView: View {
 
     private var gone: some View {
         HStack(spacing: 12) {
-            Image(systemName: "trash").font(.system(size: 13, weight: .medium)).frame(width: 20)
+            Image(systemName: "trash").font(.system(size: 13, weight: .medium)).frame(width: 20).accessibilityHidden(true)
             Text("Deleted")
             Spacer()
             KeyButton("Undo", "⌘Z", act: panel.undo)
@@ -90,6 +92,11 @@ struct RowView: View {
         shown.foregroundColor = words.isEmpty ? Ink.ink : Ink.muted
         for place in places(in: line) { if let place = Range(place, in: shown) { shown[place].foregroundColor = Ink.ink } }
         return shown
+    }
+
+    /// Where it went and when, for somebody who cannot see it.
+    static func spoken(_ row: Dictation) -> String {
+        [row.app, row.date.formatted(.relative(presentation: .named)), row.isScribe ? "Scribe" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     static func ago(_ date: Date, now: Date = .now) -> String {
@@ -130,6 +137,7 @@ private struct WholeText: View {
                         // The editor of macOS begins its lines five points further in.
                         .padding(.horizontal, -5)
                         .focused($isWriting).onAppear { isWriting = true }
+                        .accessibilityLabel("The text to correct")
                 }
             }
             .frame(maxHeight: Self.most).fixedSize(horizontal: false, vertical: true)

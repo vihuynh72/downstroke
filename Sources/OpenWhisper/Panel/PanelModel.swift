@@ -142,19 +142,22 @@ final class PanelModel {
         pointer = place
     }
 
-    /// False for a key that belongs to the text that is being written.
-    func press(_ key: Key) -> Bool {
+    /// False for a key that belongs to the text that is being written. `isHeld` when it comes again because nobody has let go of it:
+    /// then it may go on through the rows, but not delete one after the other.
+    func press(_ key: Key, isHeld: Bool = false) -> Bool {
         if correction != nil {
             if key == .take { save() } else if key == .leave { correction = nil } else { return false }
             return true
         }
+        switch key {
+        case _ where settings.page != nil: break
+        case .open where !isAmongRows, .delete where !isAmongRows, .undo where deleted == nil: return false
+        default: break
+        }
+        if isHeld, ![.up, .down, .pageUp, .pageDown].contains(key) { return true }
         if key == .settings || settings.page != nil {
             key == .settings ? toggleSettings() : settings.press(key)
             return true
-        }
-        switch key {
-        case .open where !isAmongRows, .delete where !isAmongRows, .undo where deleted == nil: return false
-        default: break
         }
         guard let looking else { act(key); return true }
         // Whoever is quick presses it before the search is through.

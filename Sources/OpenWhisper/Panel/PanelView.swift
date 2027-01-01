@@ -32,6 +32,7 @@ struct PanelView: View {
             TextField("Find what you said", text: $panel.words, prompt: Text("Find what you said").foregroundStyle(Ink.muted))
                 .textFieldStyle(.plain).font(Ink.find).tint(Ink.ink)
                 .focused($isTyping).onAppear { isTyping = true }
+                .accessibilityLabel("Find what you said")
         }
         .padding(.horizontal, 20).frame(height: Self.top)
     }
@@ -87,11 +88,15 @@ struct PanelView: View {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 13, weight: .medium)).frame(width: 20).padding(.trailing, 6)
                 Text(trouble).lineLimit(1).foregroundStyle(Ink.ink)
             } else {
-                Keycap(panel.talkKey())
-                Text("Talk").padding(.trailing, 10)
-                Keycap(panel.talkKey())
-                Keycap("⌃")
-                Text("Scribe")
+                HStack(spacing: 6) {
+                    Keycap(panel.talkKey())
+                    Text("Talk").padding(.trailing, 10)
+                    Keycap(panel.talkKey())
+                    Keycap("⌃")
+                    Text("Scribe")
+                }
+                .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
+                .accessibilityLabel("Hold \(panel.talkKey().replacing("⌥", with: "Option")) to talk, and Control with it for Scribe")
             }
             Spacer()
             Signs(signs: [.init("gearshape", "Settings", "⌘,", act: panel.toggleSettings), .init("power", "Quit", "⌘Q") { NSApp.terminate(nil) }])
