@@ -117,8 +117,8 @@ func ends() {
         if isAlive { kill(pid, SIGKILL); wait(1) }
         startApp(); wait(6); until(60) { barWords() == "" }
         let new = history().dropFirst(before)
-        note("       in the history: \(new.map(\.text)), files: \(shell("find ~/Library/Application\\ Support/openwhisper -newermt '-40 seconds' -type f | grep -v models | sed 's/.*openwhisper.//'").split(separator: "\n").joined(separator: ", "))")
-        check("what was said is not lost", !new.isEmpty || !shell("find ~/Library/Application\\ Support/openwhisper -newermt '-40 seconds' -type f -path '*sound*'").isEmpty)
+        note("       in the history: \(new.map(\.text)), files: \(shell("cd \"$SUPPORT\"; find . -newermt '-40 seconds' -type f | grep -v models").split(separator: "\n").joined(separator: ", "))")
+        check("what was said is not lost", !new.isEmpty || !shell("cd \"$SUPPORT\"; find . -newermt '-40 seconds' -type f -path '*sound*'").isEmpty)
         dictate("And now it works again.")
     }
     begins("kill -9") { kill(pid, SIGKILL) }

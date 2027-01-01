@@ -80,7 +80,8 @@ func words(in node: AXUIElement, depth: Int = 8) -> [String] {
 
 // MARK: - The app
 
-let theApp = URL(filePath: ProcessInfo.processInfo.environment["APP"] ?? "build/openwhisper.app")
+private let environment = ProcessInfo.processInfo.environment
+let theApp = URL(filePath: environment["APP"]!), theName = theApp.deletingPathExtension().lastPathComponent
 let itsName = "dev.vihuynh72.dictation"
 private var process: Process?
 private(set) var pid: pid_t = 0
@@ -102,7 +103,7 @@ func startApp() {
     if !FileManager.default.fileExists(atPath: log.path) { FileManager.default.createFile(atPath: log.path, contents: nil) }
     let file = try! FileHandle(forWritingTo: log)
     file.seekToEndOfFile()
-    (new.executableURL, new.standardOutput, new.standardError) = (theApp.appending(path: "Contents/MacOS/OpenWhisper"), file, file)
+    (new.executableURL, new.standardOutput, new.standardError) = (theApp.appending(path: "Contents/MacOS/" + environment["PROGRAM"]!), file, file)
     try! new.run()
     (process, pid) = (new, new.processIdentifier)
     note("the app runs as \(pid)")
@@ -222,7 +223,7 @@ final class BarWatch: @unchecked Sendable {
 
 struct Kept: Decodable { var id: UUID, date: Date, seconds: Double, heard: String, text: String, app: String, bundle: String, window: String?, isScribe: Bool }
 
-let home = URL.applicationSupportDirectory.appending(path: "openwhisper")
+let home = URL(filePath: environment["SUPPORT"]!)
 /// All that the history has on the disk, the oldest first, in its last version.
 func history() -> [Kept] {
     let folder = home.appending(path: "texts"), files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.sorted() ?? []

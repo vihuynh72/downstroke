@@ -7,6 +7,7 @@ let cases: [String: () -> Void] = [
     "long": long, "elsewhere": elsewhere, "again": again, "panel": panelCase, "scribe": scribe, "many": many, "few": few,
     "copying": copying, "ends": ends, "mute": mute, "sound": sound, "allow": allow, "code": code, "full": full,
     "edge": edge, "firefox": firefox, "small": small, "manager": manager, "habits": habits, "willow": willow,
+    "fieldsInChrome": fieldsInChrome, "fieldsInSafari": fieldsInSafari, "tabs": tabs, "slips": slips, "quarter": quarter, "replacing": replacing, "names": names,
 ]
 
 // MARK: - What everything needs
@@ -24,10 +25,10 @@ func textEdit(_ text: String = "") {
 
 /// Says something, waits for what comes of it, and writes all of it down. `read` is what stands in the field.
 @discardableResult
-func dictate(_ text: String, _ press: Press = .hold, limit: Double = 90, read: () -> String = field) -> Kept? {
+func dictate(_ text: String, _ press: Press = .hold, limit: Double = 90, press meanwhile: (Double) -> Void = { wait($0) }, read: () -> String = field) -> Kept? {
     let old = read(), before = Set(history().map(\.id)), change = NSPasteboard.general.changeCount
     wait(0.1)
-    talk(text, press)
+    talk(text, press, meanwhile)
     let up = now()
     let hasCome = until(limit) { read() != old }
     let after = now() - up

@@ -66,7 +66,7 @@ func allow() {
     picture("nothing is allowed yet")
     guard let first = copies().first, let bar = windows(of: first).first(where: { $0.rect.width == 480 })?.rect else { return check("the bar is there", false) }
     picture("the question", bar.insetBy(dx: -20, dy: -6))
-    check("the bar asks", last.contains("Click to let openwhisper write for you"))
+    check("the bar asks", last.contains("Click to let \(theName) write for you"))
     note("       its windows: \(windows(of: first).map { "\($0.rect)" })")
 
     note("   -- a click on the bar")
@@ -85,9 +85,9 @@ func allow() {
         let switches = all(kAXSwitchSubrole, in: settings)
         for one in switches { note("       switch \(words(in: one)) at \(frame(one)), value \(String(describing: ax(one, kAXValueAttribute)))") }
         // The name stands in the same row.
-        let names = all(kAXStaticTextRole, in: settings).filter { (ax($0, kAXValueAttribute) as? String)?.lowercased().contains("openwhisper") == true }
+        let names = all(kAXStaticTextRole, in: settings).filter { (ax($0, kAXValueAttribute) as? String)?.lowercased().contains(theName.lowercased()) == true }
         for name in names { note("       its name at \(frame(name))") }
-        if let name = names.first, let one = switches.min(by: { abs(frame($0).midY - frame(name).midY) < abs(frame($1).midY - frame(name).midY) }) ?? switches.first(where: { words(in: $0).joined().lowercased().contains("openwhisper") }) {
+        if let name = names.first, let one = switches.min(by: { abs(frame($0).midY - frame(name).midY) < abs(frame($1).midY - frame(name).midY) }) ?? switches.first(where: { words(in: $0).joined().lowercased().contains(theName.lowercased()) }) {
             click(middle(frame(one))); _ = follow(3); picture("after the switch")
             for question in questions() { note("       \(question.app) asks: \(words(in: question.window))") }
             write(password); wait(0.3); picture("with the password"); tap(kVK_Return)

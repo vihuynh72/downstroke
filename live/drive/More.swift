@@ -80,5 +80,5 @@ func willow() {
     if let rect = bar?.rect { click(CGPoint(x: rect.midX, y: rect.midY)) }
     check("a click closes it", until(8) { !runs() }); wait(2); check("and the question is gone", barWords() == "", barWords())
     run("/usr/bin/open", [app]); wait(1); check("opened again, it is closed without a question", until(10) { !runs() }, barWords())
-    picture("afterwards"); note("       at login: \(shell("sfltool dumpbtm 2>/dev/null | grep -i -A3 openwhisper | head -8").replacing("\n", with: " ; "))")
+    picture("afterwards"); note("       at login: \(shell("sfltool dumpbtm 2>/dev/null | grep -i -A3 \(theName) | head -8").replacing("\n", with: " ; "))")
 }
