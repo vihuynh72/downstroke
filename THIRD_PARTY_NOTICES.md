@@ -20,6 +20,12 @@ Copyright Fluid Inference. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https
 
 Built into the app to run the speech models.
 
+## Cohere Transcribe 2 Nano
+
+The speech model. The app downloads it at the first start; it is not part of this repository.
+
+By Cohere, turned into Core ML by Fluid Inference. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://huggingface.co/FluidInference/cohere-transcribe-2.0-nano-coreml>
+
 ## Geist and Geist Mono
 
 Copyright 2026 The Geist Project Authors. [SIL Open Font License 1.1](LICENSES/OFL-1.1.txt). <https://github.com/vercel/geist-font>
