@@ -13,7 +13,7 @@ extension ScribeJob {
         - selection: the text they have selected.
         - last: what was written there a moment ago, at their word.
         - before, after: the text around their cursor.
-        - open: what the window shows, such as the messages they answer.
+        - open: what the window shows, such as the messages they answer. "Me:" stands before what they wrote themselves.
         - place: the app, the title of the window, and the kind of place.
         - facts: what is known about the person, their people and their projects.
         - style: how they write in this kind of place.
