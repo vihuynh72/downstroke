@@ -302,6 +302,32 @@ private actor Reader: Hearing {
         #expect(written == [" sure (behind)"])
     }
 
+    @Test func anAnswerWaitsForWhoeverTalksAgain() async {
+        let session = session(["what does idempotent mean", "hello"])
+        scribe = { _ in
+            try await Task.sleep(for: .milliseconds(300))
+            return ScribeAnswer(kind: .answer, text: "Twice is like once")
+        }
+        await hold(session, for: .scribe)
+        session.take(.finish)
+        await hold(session)
+        try? await Task.sleep(for: .milliseconds(500))
+        #expect(shown.last == .listening(isScribe: false, since: nil) && !shown.contains(.answer("Twice is like once")))
+        session.take(.finish)
+        #expect(shown.last == .answer("Twice is like once"))
+        #expect(await soon { written == ["hello"] } && shown.last == .answer("Twice is like once"))
+    }
+
+    @Test func nobodyThinksThatATextIsLostWhileTheModelIsPrepared() async {
+        let session = session(["hello"])
+        session.isGettingReady = true
+        #expect(shown.isEmpty)
+        await hold(session)
+        session.take(.finish)
+        #expect(shown.last == .notice("Getting the speech model ready. Your words are kept", sign: "hourglass"))
+        #expect(await soon { shown.last == .hidden } && written == ["hello"])
+    }
+
     @Test func anAnswerStaysInTheBarUntilAClick() async {
         let session = session(["what is a monad"])
         scribe = { _ in ScribeAnswer(kind: .answer, text: "A way to chain steps.") }

@@ -1,3 +1,4 @@
+import AppKit
 import DictationKit
 import Foundation
 import Testing
@@ -50,5 +51,24 @@ import Testing
         bar.state = .listening(isScribe: true)
         #expect(bar.line.strokes.isEmpty)
         bar.state = .hidden
+    }
+
+    /// On a machine of its own, because it shows the bar.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CI"] != nil)) func onlyTheBarItselfTakesClicks() async throws {
+        _ = NSApplication.shared
+        let bar = Bar(meter: VoiceMeter())
+        func window(at x: CGFloat) -> Int { NSWindow.windowNumber(at: NSPoint(x: x, y: bar.picture.frame.midY), belowWindowWithWindowNumber: 0) }
+        for state in [BarModel.State.listening(isScribe: false, since: .now), .notice("Click here", sign: "xmark", isButton: true), .answer("Twice is like once")] {
+            bar.show(state)
+            for _ in 0..<100 where window(at: bar.picture.frame.midX) != bar.touch.windowNumber { try await Task.sleep(for: .milliseconds(20)) }
+            #expect(window(at: bar.picture.frame.midX) == bar.touch.windowNumber, "\(state)")
+            #expect(bar.touch.frame.width < bar.picture.frame.width && window(at: bar.touch.frame.minX - 5) != bar.picture.windowNumber, "\(state)")
+        }
+        bar.show(.working(isScribe: false))
+        #expect(!bar.touch.isVisible && bar.picture.isVisible)
+        bar.show(.answer(String(repeating: "one two three four five ", count: 12)))
+        #expect(bar.picture.frame.height > 120)
+        bar.show(.hidden)
+        #expect(!bar.picture.isVisible)
     }
 }

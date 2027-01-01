@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import DictationKit
+import ServiceManagement
 
 /// Puts the parts together, and gets everything ready that macOS has to allow first.
 @MainActor
@@ -49,6 +50,10 @@ final class Dictating {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { _ in
             Task { await desk.place() }
         }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] in
+            guard ($0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == Self.willow else { return }
+            Task { await self?.closeWillow() }
+        }
         Task { await getReady() }
     }
 
@@ -63,11 +68,13 @@ final class Dictating {
         // After an update macOS prepares the model for the chip, and that can take half a minute.
         async let model: Void = loadModel()
         var isSettingUp = false
-        while Reach.now == .nothing || !watch.start() {
+        // With single apps chosen, macOS keeps the keys from us.
+        while Reach.now != .everything || !watch.start() {
             ask(isSettingUp ? Self.whatToPress : "Click to let openwhisper write for you", sign: "hand.raised") {
                 isSettingUp = true
-                // This puts the app into the list, where it then only has to be switched on.
-                CGRequestPostEventAccess()
+                // This puts the app into the list. Whoever has asked gets the answer of that moment for as long as they run, so a
+                // copy asks, and this one sees at once when it is allowed.
+                _ = try? Process.run(Bundle.main.executableURL!, arguments: [App.asks])
                 NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
             }
             try? await Task.sleep(for: .seconds(1))
@@ -79,24 +86,40 @@ final class Dictating {
         bar.show(.hidden)
         // Asked now, the question does not come in the middle of the first sentence.
         _ = await AVCaptureDevice.requestAccess(for: .audio)
-        await model
         await closeWillow()
-        if isSettingUp { session.mention("Hold fn and talk, or press it twice", sign: "mic") }
+        await model
+        guard isSettingUp else { return }
+        session.mention("Hold fn and talk, or press it twice", sign: "mic")
+        // Its sign can be hidden, because the menu bar is full.
+        try? await Task.sleep(for: session.patience + .seconds(1))
+        session.mention("Open openwhisper again to see your texts and settings", sign: "list.bullet")
     }
 
-    /// In the list that is open then. Since macOS 27.3 an app gets there by hand.
-    private static let whatToPress = if #available(macOS 27.3, *) { "Press +, choose openwhisper, then “Override System Protections”" } else { "Switch openwhisper on in this list" }
+    /// In the list that is open then. Since macOS 27.3 an app gets there by hand, and macOS offers single apps first.
+    private static var whatToPress: String {
+        guard #available(macOS 27.3, *) else { return "Switch openwhisper on in this list" }
+        return Reach.now == .chosenApps ? "Press ⓘ beside openwhisper, then “Control Your Entire Mac”" : "Press +, choose openwhisper, then “Override System Protections”"
+    }
 
-    /// Both would write the same text. Whoever has closed it once from here wants to have it closed.
+    private static let willow = "com.seewillow.WillowMac"
+
+    /// Both would write the same text. Whoever has closed it once from here wants to have it closed, whenever it opens.
     private func closeWillow() async {
-        func willow() -> NSRunningApplication? { .runningApplications(withBundleIdentifier: "com.seewillow.WillowMac").first }
+        func willow() -> NSRunningApplication? { .runningApplications(withBundleIdentifier: Self.willow).first }
         if UserDefaults.standard.bool(forKey: "closesWillow") { willow()?.terminate() }
-        for _ in 0..<30 where willow() != nil {
-            if case .hidden = bar.model.state {
-                ask("Willow Voice uses Fn too. Click to close it", sign: "xmark.circle") {
+        // For half a minute in which it can be seen.
+        var seconds = 0
+        while willow() != nil, seconds < 30 {
+            switch bar.model.state {
+            case .hidden:
+                ask("Willow Voice uses fn too. Click to use openwhisper instead", sign: "arrow.left.arrow.right") {
                     UserDefaults.standard.set(true, forKey: "closesWillow")
                     willow()?.terminate()
+                    // After a restart neither of them would be there.
+                    try? SMAppService.mainApp.register()
                 }
+            case .notice(_, _, isButton: true): seconds += 1
+            default: break
             }
             try? await Task.sleep(for: .seconds(1))
         }
@@ -110,9 +133,15 @@ final class Dictating {
 
     /// What goes wrong here comes up again with the first dictation, and then the person hears why.
     private func loadModel() async {
+        let slow = Task {
+            try await Task.sleep(for: .seconds(2))
+            session.isGettingReady = true
+        }
         try? await listener.load { [weak self] part in
             Task { @MainActor in self?.showDownload(part) }
         }
+        slow.cancel()
+        session.isGettingReady = false
     }
 
     /// Only while the bar has nothing else to say.
