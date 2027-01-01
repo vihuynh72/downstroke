@@ -9,8 +9,12 @@ import Testing
     private final class App: Reader {
         var place = Place(app: "Chat", bundle: "com.example.chat", field: .text(before: "", selection: "", after: "")), reach = Reach.everything
         var takesPastes = true, takesLetters = true
-        /// What the field becomes at the second look, and after some letters.
-        var second: Place.Field?, later: Place.Field?
+        /// Which field has the keyboard, whether the one before is gone, and whether each look gives it another name.
+        var field = DeskTests.element(1), isBuiltAnew = false, isNamedAnew = false
+        /// What the field becomes at the second look.
+        var second: Place.Field?
+        /// What the person does after some letters.
+        var later = {}
         private(set) var events: [CGEvent] = [], text = "", looks = 0
         /// What lay on the clipboard with the last paste, and while letters came.
         private(set) var marks: [NSPasteboard.PasteboardType] = [], left: String?
@@ -19,9 +23,10 @@ import Testing
         func look() -> Spot {
             looks += 1
             if looks == 2, let second { place.field = second }
-            return Spot(place: place, reach: reach, field: DeskTests.element(1))
+            return Spot(place: place, reach: reach, field: isNamedAnew ? DeskTests.element(pid_t(100 + looks)) : field)
         }
 
+        func exists(_ field: Place.Element) -> Bool { !isBuiltAnew }
         func text(of field: Place.Element) -> String? { text }
         func counted(in field: Place.Element) -> String? { nil }
         func select(_ stretch: Range<Int>, in field: Place.Element) -> String? { nil }
@@ -38,7 +43,7 @@ import Testing
             if isPaste { marks = board.types ?? [] } else if key == 0 { left = board.string(forType: .string) }
             text += new
             if case .text(let before?, _, let after) = place.field, !new.isEmpty { place.field = .text(before: before + new, selection: "", after: after) }
-            if let later, text.count > 100 { place.field = later }
+            if text.count > 100 { later() }
         }
     }
 
@@ -213,13 +218,57 @@ import Testing
             await #expect(throws: DeskError.elsewhere) { try await desk.insert("Hello.", at: place) }
             #expect(app.events.isEmpty && copied == "Hello.")
         }
-        // The same window with a new title and another field, and one that the app does not name this time.
+        // The same window with a new title, and one that the app does not name this time.
         for window in [Self.element(2), nil] {
             app.place = Place(app: "Chat", bundle: "com.example.chat", window: "✳ Working", field: .unknown)
             app.place.home = window
             try await desk.insert("Hello.", at: place)
         }
         #expect(app.text == "Hello.Hello.")
+    }
+
+    /// Two terminals, two tabs or two chats share a window.
+    @Test func neverWritesIntoAnotherFieldOfTheWindow() async throws {
+        let desk = desk(), place = await desk.place()
+        app.field = Self.element(4)
+        for time in [Duration.zero, .seconds(9)] {
+            await #expect(throws: DeskError.elsewhere) { try await desk.insert("Hello.", at: place, sincePress: time) }
+            await #expect(throws: DeskError.elsewhere) { try await desk.replaceLast(with: "Hello.", sincePress: time, at: place) }
+        }
+        #expect(app.events.isEmpty && copied == "Hello.")
+        app.field = Self.element(1)
+        try await desk.insert("Hello.", at: place)
+        #expect(app.text == "Hello.")
+    }
+
+    /// Many web pages do that by themselves, and a chat that somebody opens has a new field too.
+    @Test func aFieldThatIsBuiltAnewIsTheSameUntilSomebodyClicks() async throws {
+        let desk = desk(), place = await desk.place()
+        (app.field, app.isBuiltAnew) = (Self.element(4), true)
+        try await desk.insert("Hello.", at: place, sincePress: .seconds(9))
+        await #expect(throws: DeskError.elsewhere) { try await desk.insert(" Again.", at: place) }
+        #expect(app.text == "Hello.")
+    }
+
+    @Test func anAppThatNamesItsFieldAnewEveryTimeSaysNothingByThat() async throws {
+        app.isNamedAnew = true
+        let desk = desk(), place = await desk.place()
+        try await desk.insert("Hello.", at: place)
+        #expect(app.text == "Hello.")
+    }
+
+    /// The speech model was still being prepared, or Claude took its time.
+    @Test func aLateTextStaysOutOfWhatSomebodyTypes() async throws {
+        let desk = desk()
+        var place = await desk.place()
+        place.time = .now - .seconds(11)
+        await #expect(throws: DeskError.late) { try await desk.insert("Hello.", at: place, sincePress: .seconds(5)) }
+        #expect(app.events.isEmpty && copied == "Hello.")
+        // They have only waited for it.
+        try await desk.insert("One.", at: place, sincePress: .seconds(20))
+        place.time = .now - .seconds(9)
+        try await desk.insert("Two.", at: place, sincePress: .seconds(5))
+        #expect(app.text == "One.Two.")
     }
 
     /// A text that is only there to be read, in an app that does not say so.
@@ -229,10 +278,11 @@ import Testing
         #expect(copied == "we go.")
     }
 
-    @Test func stopsTypingWhenThePersonGoesElsewhere() async throws {
-        (app.place.bundle, app.later) = ("com.google.Chrome", .password)
+    @Test(arguments: [true, false]) func stopsTypingWhenThePersonGoesElsewhere(isPassword: Bool) async throws {
+        app.place.bundle = "com.google.Chrome"
+        app.later = { [app] in if isPassword { app.place.field = .password } else { app.field = Self.element(4) } }
         let text = String(repeating: "a long text ", count: 200)
-        await #expect(throws: DeskError.self) { try await desk().insert(text) }
+        await #expect(throws: DeskError.elsewhere) { try await desk().insert(text) }
         #expect(app.text.count < 1000 && copied == text)
     }
 

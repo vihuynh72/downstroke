@@ -1,7 +1,7 @@
 import ApplicationServices
 
 /// Where the keyboard is, and what stands there.
-public struct Place: Equatable, Sendable {
+public struct Place: Sendable {
     /// A window or a field itself. It stays the same when its title changes, which terminals and browsers do all the time.
     struct Element: Equatable, @unchecked Sendable { let node: AXUIElement }
 
@@ -21,8 +21,10 @@ public struct Place: Equatable, Sendable {
     /// Also a terminal inside another app. It never says what stands before the cursor.
     public var isTerminal: Bool
     public var field: Field
-    /// Nil where the app does not say.
-    var home: Element?
+    /// The window and the field itself. Nil where the app does not say.
+    var home: Element?, element: Element?
+    /// When the keyboard was there.
+    var time = ContinuousClock.now
 
     public init(app: String = "", bundle: String = "", window: String = "", isTerminal: Bool = false, field: Field = .unknown) {
         (self.app, self.bundle, self.window, self.isTerminal, self.field) = (app, bundle, window, isTerminal, field)
