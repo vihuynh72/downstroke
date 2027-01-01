@@ -46,8 +46,9 @@ private func questions() -> [(app: String, window: AXUIElement)] {
 }
 
 func allow() {
-    let password = "live"
-    shell("sudo dscl . -passwd /Users/$USER \(password); sudo tccutil reset All \(itsName)")
+    let account = shell("stat -f %Su /dev/console"), password = "Live-2027-key"
+    note("       the account \(account): \(shell("sudo dscl . -passwd /Users/\(account) \(password); dscl . -authonly \(account) \(password) && echo the password is right; dscl . -read /Users/\(account) RealName").replacing("\n", with: " "))")
+    shell("sudo tccutil reset All \(itsName)")
     textEdit(); wait(1)
     note("       allowed so far: \(rows().debugDescription)")
     run("/usr/bin/open", [theApp.path])

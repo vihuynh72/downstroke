@@ -182,7 +182,7 @@ func code() {
     check("nothing was sent by itself", ((try? String(contentsOfFile: "/tmp/from-code.txt", encoding: .utf8)) ?? "").isEmpty)
     tap(kVK_Return); wait(0.3); chord(kVK_ANSI_D, kVK_Control, controlFlag); wait(0.5)
     note("       in the terminal: \(((try? String(contentsOfFile: "/tmp/from-code.txt", encoding: .utf8)) ?? "nothing").debugDescription)"); picture("the terminal in VS Code with two sentences")
-    note("       kinds: \(history().suffix(4).map { "\($0.app) \($0.window)" })")
+    note("       kinds: \(history().suffix(4).map { "\($0.app) \($0.window ?? "")" })")
 }
 
 /// The bar above an app that fills the screen.

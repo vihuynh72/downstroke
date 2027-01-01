@@ -220,7 +220,7 @@ final class BarWatch: @unchecked Sendable {
 
 // MARK: - The history and the clipboard
 
-struct Kept: Decodable { var id: UUID, date: Date, seconds: Double, heard: String, text: String, app: String, bundle: String, window: String, isScribe: Bool }
+struct Kept: Decodable { var id: UUID, date: Date, seconds: Double, heard: String, text: String, app: String, bundle: String, window: String?, isScribe: Bool }
 
 let home = URL.applicationSupportDirectory.appending(path: "openwhisper")
 /// All that the history has on the disk, the oldest first, in its last version.

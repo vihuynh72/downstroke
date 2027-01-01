@@ -35,7 +35,7 @@ func dictate(_ text: String, _ press: Press = .hold, limit: Double = 90, read: (
     note("       said:    \(text)")
     note("       heard:   \(kept?.heard ?? "<not in the history>")")
     note("       written: \(read().debugDescription)   \(hasCome ? String(format: "%.2f s after the key", after) + (NSPasteboard.general.changeCount == change ? ", typed" : ", pasted") : "NOTHING CAME")")
-    if let kept { note("       history: \(String(format: "%.1f s", kept.seconds)), \(kept.app), \(kept.window.debugDescription)\(kept.isScribe ? ", Scribe" : "")\(kept.text == kept.heard ? "" : ", text \(kept.text.debugDescription)")") }
+    if let kept { note("       history: \(String(format: "%.1f s", kept.seconds)), \(kept.app), \(kept.window ?? "no title")\(kept.isScribe ? ", Scribe" : "")\(kept.text == kept.heard ? "" : ", text \(kept.text.debugDescription)")") }
     return kept
 }
 
