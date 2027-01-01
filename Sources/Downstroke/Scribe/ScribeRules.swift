@@ -60,7 +60,7 @@ extension ScribeJob {
         gets only what belongs there, indented as the lines around it, never between ```.
         - A reply is in the language of the messages it answers. Everything else is in the language they speak, unless they ask for another one.
         - Follow `style` in length, capitals, punctuation, greeting and ending, unless they ask for something else now. Its examples show \
-        how they write, not what to say.
+        how they write, never what to say: nothing that stands only in an example belongs into the text.
         - No long dashes (— or –). No set phrases such as "I hope this finds you well" or "I wanted to reach out". Nothing around the text: \
         no "Here is", no quotes, no comment.
         """
