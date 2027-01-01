@@ -1,0 +1,152 @@
+import DictationKit
+import Testing
+
+@Suite struct HoldKeyTests {
+    typealias Happening = (time: Double, event: HoldKey.Event)
+
+    /// All that the key asks for when these things happen one after the other.
+    private func signs(_ happenings: [Happening]) -> [KeySign] {
+        var key = HoldKey()
+        return happenings.flatMap { key.take($0.event, at: $0.time) }
+    }
+
+    private let press = HoldKey.Event.press(withControl: false)
+    private let pressWithControl = HoldKey.Event.press(withControl: true)
+    private let letter = HoldKey.Event.other(withControl: false)
+    private let letterWithControl = HoldKey.Event.other(withControl: true)
+    private let isHeld = HoldKey.Event.look(isHeld: true)
+    private let isUp = HoldKey.Event.look(isHeld: false)
+    /// Pressed twice: from here on it goes on without the key.
+    private var twice: [Happening] { [(0, press), (0.1, .release), (0.3, press), (0.4, .release)] }
+
+    // MARK: Holding
+
+    @Test func listensFromTheMomentTheKeyGoesDown() {
+        #expect(signs([(0, press)]) == [.begin(.dictate)])
+    }
+
+    @Test func isFinishedWhenTheKeyIsLetGo() {
+        #expect(signs([(0, press), (0.3, .release)]) == [.begin(.dictate), .finish])
+        #expect(signs([(0, press), (660, .release)]) == [.begin(.dictate), .finish])
+    }
+
+    @Test func theNextDictationCanBeginAtOnce() {
+        #expect(signs([(0, press), (2, .release), (2.01, press), (4, .release)])
+            == [.begin(.dictate), .finish, .begin(.dictate), .finish])
+    }
+
+    // MARK: Pressing twice
+
+    @Test func oneTapIsThrownAwayOnceNoSecondOneCanCome() {
+        #expect(signs([(0, press), (0.29, .release), (0.63, isUp)]) == [.begin(.dictate)])
+        #expect(signs([(0, press), (0.29, .release), (0.65, isUp), (9, isUp)]) == [.begin(.dictate), .cancel])
+    }
+
+    @Test func twoPressesGoOnWithoutTheKeyUntilTheNextOne() {
+        #expect(signs([(0, press), (0.1, .release), (0.44, press)]) == [.begin(.dictate), .lock])
+        #expect(signs(twice + [(5, isUp), (300, press), (300.1, .release), (301, isUp)])
+            == [.begin(.dictate), .lock, .finish])
+    }
+
+    @Test func aSecondPressThatComesTooLateBeginsAnew() {
+        #expect(signs([(0, press), (0.1, .release), (0.46, press)]) == [.begin(.dictate), .cancel, .begin(.dictate)])
+    }
+
+    @Test func aPressRightAfterALongOneIsNoSecondPress() {
+        #expect(signs([(0, press), (1, .release), (1.1, press), (1.2, .release), (1.3, press)])
+            == [.begin(.dictate), .finish, .begin(.dictate), .lock])
+    }
+
+    // MARK: Scribe
+
+    @Test func controlMakesItScribeInEitherOrder() {
+        #expect(signs([(0, press), (0.1, .control), (1, .release)]) == [.begin(.dictate), .change(.scribe), .finish])
+        #expect(signs([(0, pressWithControl), (1, .release)]) == [.begin(.scribe), .finish])
+        #expect(signs(twice + [(3, .control), (4, .control)]) == [.begin(.dictate), .lock, .change(.scribe)])
+    }
+
+    @Test func bothKeysTwiceKeepScribeOn() {
+        #expect(signs([(0, pressWithControl), (0.1, .release), (0.3, pressWithControl)]) == [.begin(.scribe), .lock])
+        #expect(signs([(0, press), (0.02, .control), (0.1, .release), (0.3, press), (0.32, .control)])
+            == [.begin(.dictate), .change(.scribe), .lock])
+        // Control came only with the second press, or between the two.
+        #expect(signs([(0, press), (0.1, .release), (0.3, pressWithControl)])
+            == [.begin(.dictate), .lock, .change(.scribe)])
+        #expect(signs([(0, press), (0.1, .release), (0.2, .control), (0.3, pressWithControl)])
+            == [.begin(.dictate), .change(.scribe), .lock])
+    }
+
+    @Test func afterScribeTheNextOneIsPlainAgain() {
+        #expect(signs([(0, pressWithControl), (1, .release), (2, .control), (3, press)])
+            == [.begin(.scribe), .finish, .begin(.dictate)])
+    }
+
+    // MARK: Other keys
+
+    @Test func anotherKeyMakesItAShortcut() {
+        #expect(signs([(0, press), (0.2, letter), (0.5, .release)]) == [.begin(.dictate), .cancel])
+        #expect(signs([(0, press), (0.1, .control), (0.2, letterWithControl), (0.5, .release)])
+            == [.begin(.dictate), .change(.scribe), .cancel])
+        #expect(signs([(0, press), (0.1, .release), (0.2, letter), (0.3, press)])
+            == [.begin(.dictate), .cancel, .begin(.dictate)])
+    }
+
+    @Test func onesHandsAreFreeToTypeAfterTwoPresses() {
+        #expect(signs(twice + [(3, letter), (4, letter), (5, press)]) == [.begin(.dictate), .lock, .finish])
+    }
+
+    @Test func aShortcutWithControlIsNotScribe() {
+        #expect(signs(twice + [(3, .control), (3.1, letterWithControl), (3.3, letterWithControl), (5, press)])
+            == [.begin(.dictate), .lock, .change(.scribe), .change(.dictate), .finish])
+        // Scribe that was asked for stays on, whatever is typed.
+        #expect(signs(twice + [(3, .control), (4, letter), (5, .control), (5.1, letterWithControl)])
+            == [.begin(.dictate), .lock, .change(.scribe)])
+    }
+
+    @Test func escapeAlwaysCancels() {
+        #expect(signs([(0, press), (5, .escape), (6, .release)]) == [.begin(.dictate), .cancel])
+        #expect(signs([(0, press), (0.1, .release), (0.2, .escape), (1, isUp)]) == [.begin(.dictate), .cancel])
+        #expect(signs(twice + [(5, .escape), (6, isUp)]) == [.begin(.dictate), .lock, .cancel])
+        // The text may still be on its way.
+        #expect(signs([(0, press), (1, .release), (1.1, .escape)]) == [.begin(.dictate), .finish, .cancel])
+    }
+
+    // MARK: Nothing keeps it listening
+
+    @Test func aReleaseThatGotLostIsNoticed() {
+        #expect(signs([(0, press), (0.05, isHeld), (4, isHeld), (4.05, isUp), (4.1, .release)])
+            == [.begin(.dictate), .finish])
+        // The one of a tap too, which then waits for its second press.
+        #expect(signs([(0, press), (0.05, isHeld), (0.1, isUp), (0.3, press)]) == [.begin(.dictate), .lock])
+    }
+
+    @Test func macOSIsNotBelievedAboutAKeyItNeverSaw() {
+        #expect(signs([(0, press), (0.05, isUp), (3, isUp)]) == [.begin(.dictate)])
+        #expect(signs([(0, press), (0.05, isUp), (3, isUp), (4, .release)]) == [.begin(.dictate), .finish])
+    }
+
+    @Test func withoutAnyReleaseTheNextPressEndsIt() {
+        #expect(signs([(0, press), (60, press), (60.1, .release)]) == [.begin(.dictate), .finish])
+    }
+
+    @Test func somethingElseThanAKeyCanEndIt() {
+        #expect(signs([(0, press), (5, .end(.cancel)), (900, .release)]) == [.begin(.dictate), .cancel])
+        #expect(signs(twice + [(5, .end(.finish)), (6, press)]) == [.begin(.dictate), .lock, .finish, .begin(.dictate)])
+        #expect(signs([(0, .end(.finish))]).isEmpty)
+    }
+
+    @Test func nothingHappensWithoutTheKey() {
+        #expect(signs([(0, .control), (1, letter), (2, letterWithControl), (3, .release), (4, isUp), (5, isHeld)]).isEmpty)
+    }
+
+    @Test func knowsWhetherSomebodyIsHeard() {
+        var key = HoldKey()
+        #expect(!key.isListening)
+        for (time, event) in twice {
+            _ = key.take(event, at: time)
+            #expect(key.isListening)
+        }
+        _ = key.take(press, at: 5)
+        #expect(!key.isListening)
+    }
+}
