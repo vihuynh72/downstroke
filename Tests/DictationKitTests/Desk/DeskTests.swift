@@ -4,7 +4,7 @@ import Testing
 @testable import DictationKit
 
 /// Writes into a pretend app, on a clipboard of its own. No event reaches the Mac.
-@Suite(.serialized, .timeLimit(.minutes(1))) final class DeskTests {
+@MainActor @Suite(.serialized, .timeLimit(.minutes(1))) final class DeskTests {
     /// One field that does what the keys say, as far as it is told to.
     private final class App: Reader {
         var place = Place(app: "Chat", bundle: "com.example.chat", field: .text(before: "", selection: "", after: "")), reach = Reach.everything
@@ -44,7 +44,7 @@ import Testing
 
     private let app = App()
     /// Stands for any window or field.
-    private static func element(_ number: pid_t) -> Place.Element { Place.Element(node: AXUIElementCreateApplication(number)) }
+    private nonisolated static func element(_ number: pid_t) -> Place.Element { Place.Element(node: AXUIElementCreateApplication(number)) }
 
     private func desk(isPlain: Bool = true) -> Desk {
         Desk(reader: app, keyboard: { Keyboard(v: 9, j: 38, isPlain: isPlain) }, post: app.take, board: app.board, patience: 0.05)
@@ -54,7 +54,7 @@ import Testing
         app.place.home = Self.element(2)
         copy("my own")
     }
-    deinit { app.board.releaseGlobally() }
+    isolated deinit { app.board.releaseGlobally() }
 
     private func copy(_ text: String, _ mark: String? = nil) {
         app.board.clearContents()
@@ -89,7 +89,23 @@ import Testing
         #expect(try await comesBack())
     }
 
-    @MainActor @Test func eachTextStaysThereForItsOwnTime() {
+    /// A button that copies, and every text field of the app. This brought the app down when the desk had a thread of its own for it.
+    @Test func theRestOfTheAppUsesTheClipboardToo() async throws {
+        let desk = desk(), writing = Task { for _ in 0..<25 { try await desk.insert("Hello.") } }
+        var isDone = false
+        Task {
+            _ = await writing.result
+            isDone = true
+        }
+        while !isDone {
+            for _ in 0..<20 { _ = (app.board.types, copied) }
+            try await Task.sleep(for: .microseconds(100))
+        }
+        try await writing.value
+        #expect(app.text.count == 150)
+    }
+
+    @Test func eachTextStaysThereForItsOwnTime() {
         let clipboard = Clipboard(app.board)
         #expect(clipboard.keep())
         let one = clipboard.lend("One."), two = clipboard.lend("Two.")
