@@ -28,7 +28,11 @@ import Testing
         expect(cuts(17, 4), at: [18.5])
     }
 
-    @Test func withoutAPauseItIsCutWhereItIsQuietest() { expect(cuts(28, 0.15, 10), at: [28.08]) }
+    @Test func withoutAPauseItIsCutWhereItIsQuietest() {
+        expect(cuts(28, 0.15, 10), at: [28.08])
+        // A short pause at the last moment is better than a place before it.
+        expect(cuts(26, 0.1, 3.7, 0.4, 10), at: [29.9])
+    }
 
     /// Nothing new has been said, so there is nothing to read.
     @Test func aLongSilenceIsNotCutAgain() { expect(cuts(21, 25), at: [21.25]) }

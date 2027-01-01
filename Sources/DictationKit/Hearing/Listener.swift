@@ -56,6 +56,8 @@ public actor Listener {
         /// Where it was cut, the texts of the pieces, and the texts of the few seconds around each cut. All of them are read while
         /// the person goes on talking.
         var cuts: [Int] = [], pieces: [Task<String, Error>] = [], joints: [Task<String, Error>] = []
+        /// The text since the last cut, while nobody speaks.
+        var guess: Task<String, Error>?
 
         init(_ microphone: any SoundSource, _ feed: Audio.Continuation) {
             (self.microphone, self.feed) = (microphone, feed)
@@ -126,13 +128,19 @@ public actor Listener {
             for try await samples in audio {
                 if samples == nil { end = recording.sound.count }
                 recording.sound += samples ?? []
-                if let cut = cutter.hear(samples ?? []) {
-                    recording.pieces.append(read((recording.cuts.last ?? 0)..<cut, of: recording))
-                    recording.cuts.append(cut)
+                let cut = cutter.hear(samples ?? []), silence = cutter.loudness.silence
+                if cutter.loudness.isVoice {
+                    recording.guess?.cancel()
+                    recording.guess = nil
                 }
+                if let cut { readPiece(upTo: cut, of: recording) }
                 if let cut = recording.cuts.last, recording.sound.count >= cut + Self.around { readJoint(of: recording) }
+                // Whoever pauses may have finished. So it begins to read at once, and the text is there sooner.
+                if silence >= 0.2, cutter.hasVoice, recording.guess == nil {
+                    recording.guess = read((recording.cuts.last ?? 0)..<recording.sound.count, of: recording)
+                }
                 // People let go of the key on the last sound, so it goes on until that is over.
-                if let end, cutter.loudness.silence >= 0.1 || recording.sound.count - end >= Self.longestTail { return }
+                if let end, silence >= 0.1 || recording.sound.count - end >= Self.longestTail { return }
             }
         } catch {
             recording.problem = error.localizedDescription
@@ -149,8 +157,16 @@ public actor Listener {
         let sound = Array(recording.sound[part.clamped(to: recording.sound.indices)])
         return Task {
             try await load()
+            try Task.checkCancellation()
             return try await parts.ears.read(sound)
         }
+    }
+
+    /// Reads what was said since the last cut, unless that has been done since the person fell silent.
+    private func readPiece(upTo end: Int, of recording: Recording) {
+        recording.pieces.append(recording.guess ?? read((recording.cuts.last ?? 0)..<end, of: recording))
+        recording.guess = nil
+        recording.cuts.append(end)
     }
 
     /// Reads what lies around the last cut, once.
@@ -162,7 +178,7 @@ public actor Listener {
     /// Reads what is left, and puts it together with what was read while the person talked.
     private func text(of recording: Recording) async throws -> String {
         readJoint(of: recording)
-        recording.pieces.append(read((recording.cuts.last ?? 0)..<recording.sound.count, of: recording))
+        readPiece(upTo: recording.sound.count, of: recording)
         var text = try await recording.pieces[0].value
         for (piece, joint) in zip(recording.pieces.dropFirst(), recording.joints) {
             text = try await joined(text, piece.value, across: joint.value)
