@@ -86,7 +86,11 @@ public actor Listener {
 
     /// Opens the microphone, and returns when it is open. What is said while the model is still loading waits for it.
     /// `onLoss` is told when the microphone goes away later on and there is no other. What was heard until then is still there.
-    public func begin(onLoss: @escaping @Sendable (String) -> Void = { _ in }) async throws {
+    ///
+    /// False when the key went up before that, or was pressed once more. Then there is nothing to `finish`, and it would end the
+    /// dictation that came after.
+    @discardableResult
+    public func begin(onLoss: @escaping @Sendable (String) -> Void = { _ in }) async throws -> Bool {
         drop()
         resting?.cancel()
         Task { try? await load() }
@@ -103,7 +107,7 @@ public actor Listener {
         self.recording = recording
         if !mayListen { mayListen = await parts.mayListen() }
         // Meanwhile the key can have gone up.
-        guard self.recording === recording else { return }
+        guard self.recording === recording else { return false }
         do {
             guard mayListen else { throw HearingError("Allow the microphone in System Settings, under Privacy & Security") }
             microphone.start()
@@ -116,8 +120,9 @@ public actor Listener {
             if self.recording === recording { drop() }
             throw error
         }
-        guard self.recording === recording else { return }
+        guard self.recording === recording else { return false }
         recording.listening = Task { await listen(to: audio, for: recording, onLoss) }
+        return true
     }
 
     /// Ends with the microphone, or soon after the key has gone up.
