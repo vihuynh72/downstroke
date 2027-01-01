@@ -92,6 +92,10 @@ import Testing
         try ClaudeProcess(program, [], in: folder, limit: limit, wait: wait)
     }
 
+    func plan(patience: Duration = .seconds(60)) -> ClaudePlan {
+        ClaudePlan(model: "any", system: "", program: { [program] in program }, folder: folder, patience: patience)
+    }
+
     /// The pieces of an answer, and in the end the error if there is one.
     func read(_ driver: any Driver, _ message: String = "count") async -> [String] {
         var all: [String] = []
@@ -159,6 +163,18 @@ import Testing
         #expect(await read(try claude(), "count \(title)") == ["look 1"])
     }
 
+    @Test func aRequestDoesNotWaitForTheGreeting() async throws {
+        try Data().write(to: folder.appending(path: "silent"))
+        let plan = plan()
+        let greeting = Task { await plan.warmUp() }
+        #expect(try await soon { pids.count == 1 })
+        let first = try await plan.next()
+        let start = ContinuousClock.now
+        #expect(await read(first) == ["look 2"])
+        #expect(ContinuousClock.now - start < .seconds(2))
+        await greeting.value
+    }
+
     @Test func nothingArrivesAfterTheEnd() async throws {
         let claude = try claude()
         await #expect(throws: CancellationError.self) {
@@ -170,6 +186,34 @@ import Testing
         #expect(try await firstIsGone())
     }
 
+    @Test func theNextProcessIsReady() async throws {
+        let plan = plan()
+        await plan.warmUp()
+        await plan.warmUp()
+        #expect(pids.count == 1)
+        let first = try await plan.next()
+        #expect(try await soon { pids.count == 2 })
+        // The first look of each was spent on getting ready.
+        #expect(await read(first) == ["look 2"])
+        #expect(await read(try await plan.next()) == ["look 2"])
+    }
+
+    /// Not for longer than its time, and not at all when it could not get ready.
+    @Test(arguments: [true, false]) func aProcessDoesNotWaitForEver(isSignedIn: Bool) async throws {
+        let signedOut = folder.appending(path: "signed-out")
+        if !isSignedIn { try Data().write(to: signedOut) }
+        let plan = plan(patience: isSignedIn ? .milliseconds(50) : .seconds(60))
+        await plan.warmUp()
+        #expect(try await firstIsGone())
+        try? FileManager.default.removeItem(at: signedOut)
+        #expect(await read(try await plan.next()) == ["look 1"])
+    }
+
+    @Test func nothingIsLeftWithoutThePlan() async throws {
+        await plan().warmUp()
+        #expect(try await firstIsGone())
+    }
+
     /// An app that was opened from the Finder may have no more than 256.
     @Test func noFilesStayOpen() async throws {
         func openFiles() throws -> Int { try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count }
@@ -177,5 +221,12 @@ import Testing
         for _ in 0..<100 { _ = await read(try claude()) }
         // Two for each process would be 200, for ever. The other tests have hundreds of their own at first, and give them back.
         #expect(try await soon(within: .seconds(40)) { try openFiles() < before + 120 })
+    }
+
+    @Test func theProgramIsSearchedFor() async throws {
+        #expect(ClaudePlan.find(with: program.path)?.path == program.path)
+        let nowhere = ClaudePlan(model: "any", system: "", program: { nil }, folder: folder)
+        let error = DriverError.missing("Claude Code is not installed. Get it at claude.com/claude-code and sign in.")
+        await #expect(throws: error) { _ = try await nowhere.next() }
     }
 }
