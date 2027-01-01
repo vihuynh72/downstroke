@@ -2,17 +2,33 @@ import AVFoundation
 import Speech
 import SwiftUI
 
-/// The app is only there to set the keyboard up, because a keyboard cannot ask for the microphone itself.
+/// The app sets the keyboard up, because a keyboard cannot ask for the microphone itself, and it listens for the keyboard.
 @main
 struct DownstrokeApp: App {
-    var body: some Scene { WindowGroup { SetUp().preferredColorScheme(.dark) } }
+    private let recorder = Recorder.shared
+    @Environment(\.scenePhase) private var phase
+
+    var body: some Scene {
+        WindowGroup {
+            ZStack {
+                SetUp(recorder: recorder)
+                if let said = recorder.said { ListeningView(recorder: recorder, said: said) }
+            }
+            .preferredColorScheme(.dark)
+            // The keyboard has brought it here, and has said before what it wants.
+            .onOpenURL { _ in recorder.look() }
+            .onChange(of: phase) { if phase == .active { recorder.look() } }
+        }
+    }
 }
 
 private struct SetUp: View {
+    let recorder: Recorder
     @Environment(\.scenePhase) private var phase
     @State private var mayListen = false
     @State private var hasKeyboard = false
     @State private var text = ""
+    @State private var settings = Line.settings
     @FocusState private var isTrying: Bool
     private let ink = Color(red: 0.925, green: 0.910, blue: 0.875), muted = Color(red: 0.61, green: 0.59, blue: 0.55)
 
@@ -23,6 +39,24 @@ private struct SetUp: View {
                 step("mic", "Microphone and speech", "What you say is turned into text on this iPhone", isDone: mayListen, "Allow") { Task { await ask() } }
                 step("keyboard", "Add the keyboard", "Settings, General, Keyboard, Keyboards, Add New Keyboard, Downstroke. Then tap Downstroke there and switch on Allow Full Access, or it gets no microphone",
                      isDone: hasKeyboard, "Open Settings") { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) }
+                if mayListen {
+                    // What is said here stands ready for the next keyboard that opens.
+                    button("Talk") { recorder.begin() }
+                    VStack(alignment: .leading, spacing: 14) {
+                        Toggle(isOn: $settings.staysOn) { label("rectangle.on.rectangle", "Go on in other apps", "Talk opens Downstroke for a moment the first time. Then it listens in every app until you tap Done", isDone: false) }
+                            .tint(muted)
+                        if settings.staysOn {
+                            HStack {
+                                Text("Ready for the next time").font(.system(size: 18))
+                                Spacer()
+                                Picker("", selection: $settings.minutes) { Text("Off").tag(0); Text("10 minutes").tag(10); Text("1 hour").tag(60) }.tint(ink)
+                            }
+                            .padding(.leading, 42)
+                            Text("For so long Talk works at once. The orange dot stays on, and nothing is kept").font(.system(size: 17)).foregroundStyle(muted).padding(.leading, 42)
+                        }
+                    }
+                    .onChange(of: settings) { Line.settings = settings }
+                }
                 VStack(alignment: .leading, spacing: 12) {
                     label("globe", "Try it", "Tap here, hold the globe and choose Downstroke", isDone: false)
                     TextField("", text: $text, prompt: Text("Your words").foregroundStyle(muted), axis: .vertical)
@@ -36,18 +70,24 @@ private struct SetUp: View {
         .onChange(of: phase, initial: true) {
             look()
             // Everything is ready, so the next thing is to talk.
-            if phase == .active, mayListen, hasKeyboard { isTrying = true }
+            if phase == .active, mayListen, hasKeyboard, recorder.said == nil { isTrying = true }
         }
+        // Somebody who talks wants to see how to get back, and no keyboard over it.
+        .onChange(of: recorder.said?.id) { if recorder.said != nil { isTrying = false } }
     }
 
     private func step(_ icon: String, _ title: String, _ why: String, isDone: Bool, _ button: String, act: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             label(icon, title, why, isDone: isDone)
             if !isDone {
-                Button(action: act) {
-                    Text(button).font(.system(size: 18, weight: .semibold)).foregroundStyle(.black).frame(maxWidth: .infinity).frame(height: 52).background(ink, in: .rect(cornerRadius: 14))
-                }
+                self.button(button, act: act)
             }
+        }
+    }
+
+    private func button(_ name: String, act: @escaping () -> Void) -> some View {
+        Button(action: act) {
+            Text(name).font(.system(size: 18, weight: .semibold)).foregroundStyle(.black).frame(maxWidth: .infinity).frame(height: 52).background(ink, in: .rect(cornerRadius: 14))
         }
     }
 
