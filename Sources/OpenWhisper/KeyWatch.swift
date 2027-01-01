@@ -119,7 +119,7 @@ final class KeyWatch: @unchecked Sendable {
         case (.flagsChanged, kVK_Function):
             guard event.flags.contains(.maskSecondaryFn) else { return take(.release, at: time) }
             // On the lock screen anybody could talk into the app behind it.
-            if !rules.withLock({ $0.isListening }), mac.isLocked() { return }
+            if mac.isLocked() { return }
             take(.press(withControl: withControl), at: time)
             // At once, so that macOS has seen the shortest press too, and is believed when its release gets lost.
             look()

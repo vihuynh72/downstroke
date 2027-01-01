@@ -151,9 +151,18 @@ import Testing
     }
 
     @Test func aHoldWithBothKeysEndsWithFn() {
-        for keys in ["FC fc", "FC cf", "CF fc", "CF cf", "FCc f", "CFc f", "FCcC fc", "FCcC cf", "FCfcFC fc", "CFfF cf", "FCc Cc f"] {
-            for speed in speeds { #expect(signs(keys, step: speed) == scribe(keys) + [.finish], "\(keys) at \(speed)") }
-        }
+        let holds = ["FC fc", "FC cf", "CF fc", "CF cf", "FCc f", "CFc f", "FCcC fc", "FCcC cf", "FCfcFC fc", "CFfF cf", "FCc Cc f"]
+        // Control was only tapped, in a first touch and in the hold after it, or long after the beginning.
+        let taps = ["FCcfFCc f", "CFcfCFc f", "F Cfc", "F Ccf"]
+        for keys in holds + taps { for speed in speeds {
+            #expect(signs(keys, step: speed) == scribe(keys) + [.finish], "\(keys) at \(speed)")
+        } }
+    }
+
+    /// Fn comes up first and goes down last, so it pauses for longer than the person.
+    @Test func thePauseIsTheOneBetweenTheTwoPresses() {
+        #expect(signs([(0, pressWithControl), (0.1, .release), (0.15, .control(isDown: false)), (0.48, control),
+                       (0.55, pressWithControl), (0.65, .release)]) == [.begin(.scribe), .lock])
     }
 
     // MARK: Other keys
