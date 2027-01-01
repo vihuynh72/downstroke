@@ -31,9 +31,8 @@ public final class ClaudeProcess: Driver {
         var sent = 0
     }
 
-    static let stoppedError = DriverError.failed(
-        "Claude Code stopped. Try again. If it happens again, open Terminal and type: claude update")
-    static let brokenConnection = DriverError.failed("The connection to Claude broke off. Try again.")
+    static let stoppedError = DriverError.failed("Claude Code stopped. In Terminal: claude update")
+    static let brokenConnection = DriverError.failed("Claude was cut off. Try again.")
     private static var interrupt: Data {
         Data(#"{"type":"control_request","request_id":"\#(UUID())","request":{"subtype":"interrupt"}}"#.utf8)
     }
@@ -169,7 +168,7 @@ public final class ClaudeProcess: Driver {
             // An interrupt gets lost when it arrives before Claude Code has begun with the message.
             write(Self.interrupt)
         case "system" where !["none", "oauth", nil].contains(line["apiKeySource"] as? String):
-            refuse(.missing("Claude Code pays with an API key here, not with a plan. Open Terminal and type: claude auth login"), &state)
+            refuse(.missing("Claude uses an API key here. In Terminal: claude auth login"), &state)
         case "message_start" where look.hasText && !look.isStopped:
             // After a broken connection Claude Code asks again by itself, and the answer starts from the beginning.
             // Its first steps may have been carried out already, so nobody must read them twice.
@@ -204,7 +203,7 @@ public final class ClaudeProcess: Driver {
                 // Sometimes it gets the rest of a broken answer in another way. That one is new from the beginning as well.
                 look.isWhole || !look.hasText ? nil : Self.brokenConnection
             case ("authentication_failed", _):
-                .missing("Claude Code is not signed in. Open Terminal and type: claude auth login")
+                .missing("Claude is signed out. In Terminal: claude auth login")
             case ("rate_limit", let end?):
                 Self.usedUp(until: end)
             case ("billing_error", _), ("oauth_org_not_allowed", _):

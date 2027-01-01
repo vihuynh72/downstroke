@@ -60,7 +60,7 @@ struct ScribeAnswer: Equatable, Sendable {
     }
 
     let kind: Kind, text: String
-    /// Why the small model in macOS had to write it, in one sentence for the person. Nil when Claude did.
+    /// Says that the small model in macOS had to write it, and why, in one line for the person. Nil when Claude did.
     var trouble: String?
 }
 

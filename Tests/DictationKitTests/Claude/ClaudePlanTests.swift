@@ -54,7 +54,7 @@ import Testing
     static let brokeOff = "\(ClaudeProcess.brokenConnection)", hasStopped = "\(ClaudeProcess.stoppedError)"
     static let end = Date(timeIntervalSince1970: 1_800_000_000).formatted(.dateTime.weekday().hour().minute())
 
-    static let withAKey = "Claude Code pays with an API key here, not with a plan. Open Terminal and type: claude auth login"
+    static let withAKey = "Claude uses an API key here. In Terminal: claude auth login"
 
     /// What is said to one process, one word after the other, and everything that is read then.
     static let talks: [(say: String, read: [String])] = [
@@ -66,7 +66,7 @@ import Testing
         ("die count", ["one", hasStopped, hasStopped]),
         // It hears nothing any more. Writing to it must not end the app.
         ("closed count", ["one", hasStopped]),
-        ("login", ["\(DriverError.missing("Claude Code is not signed in. Open Terminal and type: claude auth login"))"]),
+        ("login", ["\(DriverError.missing("Claude is signed out. In Terminal: claude auth login"))"]),
         ("declined", ["\(DriverError.failed("Claude declined this."))"]),
         // The servers are busy, which has nothing to do with the plan.
         ("busy", ["\(DriverError.failed("Claude could not answer. Try again in a moment."))"]),
@@ -226,7 +226,7 @@ import Testing
     @Test func theProgramIsSearchedFor() async throws {
         #expect(ClaudePlan.find(with: program.path)?.path == program.path)
         let nowhere = ClaudePlan(model: "any", system: "", program: { nil }, folder: folder)
-        let error = DriverError.missing("Claude Code is not installed. Get it at claude.com/claude-code and sign in.")
+        let error = DriverError.missing("Claude Code is missing. Get it at claude.com/claude-code")
         await #expect(throws: error) { _ = try await nowhere.next() }
     }
 }
