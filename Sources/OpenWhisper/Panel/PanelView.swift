@@ -11,9 +11,9 @@ struct PanelView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            find
+            if panel.settings.page == nil { find } else { title }
             Ink.raised.frame(height: 1)
-            list.frame(maxHeight: .infinity)
+            Group { if panel.settings.page == nil { list } else { SettingsView(settings: panel.settings) } }.frame(maxHeight: .infinity)
             Ink.raised.frame(height: 1)
             foot
         }
@@ -21,7 +21,6 @@ struct PanelView: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .background(Ink.ground, in: shape)
         .overlay(shape.strokeBorder(Ink.hairline))
-        .onAppear { isTyping = true }
         .onChange(of: panel.correction == nil) { if $1 { isTyping = true } }
     }
 
@@ -32,9 +31,22 @@ struct PanelView: View {
             Image(nsImage: AppDelegate.icon ?? NSImage()).foregroundStyle(Ink.muted).frame(width: 20).accessibilityHidden(true)
             TextField("Find what you said", text: $panel.words, prompt: Text("Find what you said").foregroundStyle(Ink.muted))
                 .textFieldStyle(.plain).font(Ink.find).tint(Ink.ink)
-                .focused($isTyping)
+                .focused($isTyping).onAppear { isTyping = true }
+                .accessibilityLabel("Find what you said")
         }
         .padding(.horizontal, 20).frame(height: Self.top)
+    }
+
+    private var title: some View {
+        Button(action: panel.settings.back) {
+            HStack(spacing: 12) {
+                Image(systemName: "chevron.left").font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.muted).frame(width: 20)
+                Text(panel.settings.title).font(Ink.find)
+                Spacer()
+            }
+            .padding(.horizontal, 20).frame(height: Self.top).contentShape(.rect)
+        }
+        .buttonStyle(.plain).accessibilityLabel("Back from \(panel.settings.title)")
     }
 
     @ViewBuilder private var list: some View {
@@ -53,13 +65,16 @@ struct PanelView: View {
             }
         } else if panel.rows == nil {
             Color.clear
-        } else if panel.words.isEmpty {
+        } else if panel.hasNothing {
             HStack(spacing: 8) {
                 Text("Hold")
                 Keycap(panel.talkKey())
                 Text("and talk")
             }
             .foregroundStyle(Ink.muted).accessibilityElement(children: .combine)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Or begin with what was dictated elsewhere.
+            .overlay(alignment: .top) { panel.settings.willow.map { LineView(line: $0, isChosen: true).padding(Self.inset) } }
         } else {
             Text("Nothing with these words. Try just one").foregroundStyle(Ink.muted)
         }
@@ -73,14 +88,18 @@ struct PanelView: View {
                 Image(systemName: "exclamationmark.triangle").font(.system(size: 13, weight: .medium)).frame(width: 20).padding(.trailing, 6)
                 Text(trouble).lineLimit(1).foregroundStyle(Ink.ink)
             } else {
-                Keycap(panel.talkKey())
-                Text("Talk").padding(.trailing, 10)
-                Keycap(panel.talkKey())
-                Keycap("⌃")
-                Text("Scribe")
+                HStack(spacing: 6) {
+                    Keycap(panel.talkKey())
+                    Text("Talk").padding(.trailing, 10)
+                    Keycap(panel.talkKey())
+                    Keycap("⌃")
+                    Text("Scribe")
+                }
+                .accessibilityElement(children: .ignore).accessibilityAddTraits(.isStaticText)
+                .accessibilityLabel("Hold \(panel.talkKey().replacing("⌥", with: "Option")) to talk, and Control with it for Scribe")
             }
             Spacer()
-            Signs(signs: [.init("power", "Quit", "⌘Q") { NSApp.terminate(nil) }])
+            Signs(signs: [.init("gearshape", "Settings", "⌘,", act: panel.toggleSettings), .init("power", "Quit", "⌘Q") { NSApp.terminate(nil) }])
         }
         .font(Ink.words).foregroundStyle(Ink.muted)
         .padding(.leading, 20).padding(.trailing, 12).frame(height: Self.bottom)

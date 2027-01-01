@@ -5,7 +5,7 @@ import DictationKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private lazy var dictating = Dictating()
-    private lazy var panel = Panel(model: PanelModel(archive: dictating.archive))
+    private lazy var panel = Panel(model: PanelModel(archive: dictating.archive, settings: Settings(archive: dictating.archive)))
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)

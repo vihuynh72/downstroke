@@ -27,4 +27,11 @@ struct Loudness {
         let sorted = levels.sorted(), limit = max(sorted[sorted.count / 10] + 6, sorted[sorted.count * 9 / 10] - 30)
         return Double(levels.reversed().prefix { $0 < limit }.count) / 50
     }
+
+    /// How many samples ago it was quietest, for a tenth of a second.
+    var quietest: Int {
+        let tenths = levels.indices.dropLast(4).map { levels[$0..<$0 + 5].max()! }
+        let place = tenths.indices.min { tenths[$0] < tenths[$1] } ?? 0
+        return (levels.count - place) * Self.frame - Self.frame * 5 / 2 + pending.count
+    }
 }

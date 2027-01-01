@@ -23,6 +23,14 @@ import Testing
         #expect(RowView.ago(now - 7 * 86_400, now: now) == (now - 7 * 86_400).formatted(.dateTime.month().day()))
     }
 
+    @Test func whereItWentIsSaidWithoutGaps() {
+        var row = Dictation(date: .now - 7_200, seconds: 1, heard: "", text: "", app: "Notes", isScribe: true)
+        let ago = row.date.formatted(.relative(presentation: .named))
+        #expect(RowView.spoken(row) == "Notes, \(ago), Scribe")
+        (row.app, row.isScribe) = ("", false)
+        #expect(RowView.spoken(row) == ago)
+    }
+
     @Test func itHangsUnderTheSignAndIsWholeOnTheScreen() {
         let screen = NSRect(x: 0, y: 0, width: 1512, height: 949), size = PanelView.size
         func place(_ x: Double?) -> NSRect { Panel.place(under: x.map { NSRect(x: $0, y: 949, width: 34, height: 33) }, on: screen) }
@@ -38,12 +46,12 @@ import Testing
                                                         characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: UInt16(code))))
         }
         #expect(try key(kVK_DownArrow, [.numericPad, .function]) == .down && key(kVK_Return) == .take && key(kVK_Escape) == .leave)
-        #expect(try key(kVK_Space) == .open && key(kVK_Delete, .command) == .delete && key(kVK_ANSI_P, .command, "p") == .play && key(kVK_ANSI_E, .command, "e") == .correct && key(kVK_ANSI_Z, .command, "z") == .undo)
+        #expect(try key(kVK_Space) == .open && key(kVK_Delete, .command) == .delete && key(kVK_ANSI_P, .command, "p") == .play && key(kVK_ANSI_E, .command, "e") == .correct && key(kVK_ANSI_Z, .command, "z") == .undo && key(kVK_ANSI_Comma, .command, ",") == .settings)
         #expect(try key(kVK_LeftArrow) == nil && key(kVK_DownArrow, .shift) == nil && key(kVK_Return, .shift) == nil && key(kVK_Delete) == nil)
     }
 
     @Test func theCursorIsInTheFieldFromTheStart() async throws {
-        let panel = PanelModel(archive: Archive(folder: .temporaryDirectory.appending(path: "panel-nothing")))
+        let archive = Archive(folder: .temporaryDirectory.appending(path: "panel-nothing")), panel = PanelModel(archive: archive, settings: Settings(archive: archive, mac: .empty))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: PanelView.size), styleMask: .borderless, backing: .buffered, defer: true)
         window.contentView = NSHostingView(rootView: PanelView(panel: panel))
         for _ in 0..<100 where !(window.firstResponder is NSTextView) {
