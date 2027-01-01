@@ -11,6 +11,8 @@ enum Ink {
 final class KeyboardModel {
     enum State: Equatable {
         case idle, opening, listening, working
+        /// Nobody listens, and the words wait.
+        case kept
         case trouble(String)
         var isListening: Bool { self == .opening || self == .listening }
     }
@@ -31,6 +33,7 @@ final class KeyboardModel {
     var startsAtOnce = UserDefaults.standard.bool(forKey: "startsAtOnce") { didSet { UserDefaults.standard.set(startsAtOnce, forKey: "startsAtOnce") } }
     @ObservationIgnored var onAct: (KeysView.Act) -> Void = { _ in }
     @ObservationIgnored var onTalk: () -> Void = {}
+    @ObservationIgnored var onDone: () -> Void = {}
     @ObservationIgnored var onCancel: () -> Void = {}
     @ObservationIgnored var onUndo: () -> Void = {}
 
@@ -55,7 +58,7 @@ struct KeyboardView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity).background(.black).environment(\.colorScheme, .dark)
     }
 
-    private var isTalking: Bool { model.state.isListening || model.state == .working }
+    private var isTalking: Bool { model.state.isListening || model.state == .working || model.state == .kept }
 
     private var bar: some View {
         HStack(spacing: 6) {
@@ -86,23 +89,44 @@ struct KeyboardView: View {
                 small("xmark", "Throw it away", isOn: true) { model.onCancel() }
             }
             .padding(.leading, 8)
-            Button { model.onTalk() } label: {
-                HStack(spacing: 16) {
-                    if model.state == .listening {
-                        HStack(spacing: 3.5) {
-                            ForEach(model.levels.indices, id: \.self) { Capsule().frame(width: 3.5, height: 5 + 44 * Double(model.levels[$0])) }
-                        }
-                        .animation(.linear(duration: 0.06), value: model.levels)
-                        Image(systemName: "checkmark").font(.system(size: 26, weight: .semibold))
-                    } else {
-                        ProgressView().tint(Color(Ink.ink))
-                    }
-                }
-                .foregroundStyle(Color(Ink.ink)).frame(maxWidth: .infinity).frame(height: 118).background(Color(Ink.raised), in: .rect(cornerRadius: 20))
-            }
-            .buttonStyle(Press()).disabled(model.state == .working).accessibilityLabel("Done")
+            if model.state == .kept { kept } else { wave }
         }
         .padding(10)
+    }
+
+    /// Somebody was away, or a call came in between.
+    private var kept: some View {
+        HStack(spacing: 10) {
+            ForEach([("mic.fill", "Go on", false), ("checkmark", "Done", true)], id: \.1) { icon, name, isDone in
+                Button { isDone ? model.onDone() : model.onTalk() } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: icon).font(.system(size: 20, weight: .semibold))
+                        Text(name).font(.system(size: 20, weight: .semibold))
+                    }
+                    .foregroundStyle(isDone ? .black : Color(Ink.ink)).frame(maxWidth: .infinity).frame(height: 118)
+                    .background(Color(isDone ? Ink.ink : Ink.raised), in: .rect(cornerRadius: 20))
+                }
+                .buttonStyle(Press())
+            }
+        }
+    }
+
+    private var wave: some View {
+        Button { model.onTalk() } label: {
+            HStack(spacing: 16) {
+                if model.state == .listening {
+                    HStack(spacing: 3.5) {
+                        ForEach(model.levels.indices, id: \.self) { Capsule().frame(width: 3.5, height: 5 + 44 * Double(model.levels[$0])) }
+                    }
+                    .animation(.linear(duration: 0.06), value: model.levels)
+                    Image(systemName: "checkmark").font(.system(size: 26, weight: .semibold))
+                } else {
+                    ProgressView().tint(Color(Ink.ink))
+                }
+            }
+            .foregroundStyle(Color(Ink.ink)).frame(maxWidth: .infinity).frame(height: 118).background(Color(Ink.raised), in: .rect(cornerRadius: 20))
+        }
+        .buttonStyle(Press()).disabled(model.state == .working).accessibilityLabel("Done")
     }
 
     private func small(_ icon: String, _ name: String, isOn: Bool, act: @escaping () -> Void) -> some View {

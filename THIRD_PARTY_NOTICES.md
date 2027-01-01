@@ -20,6 +20,12 @@ Copyright (c) 2026 Stephan Cilliers. MIT License, with the same words as in [LIC
 
 `iPhone/Keyboard/WebMicrophone.swift` is adapted from it: how a keyboard gets the microphone through a web page.
 
+## LocalFlow
+
+Copyright (c) 2026 Zach Latta. MIT License, with the same words as in [LICENSE](LICENSE). <https://github.com/ajbarryiii/LocalFlow>
+
+`iPhone/Keyboard/AppLauncher.swift` is adapted from it: how a keyboard brings its app to the front.
+
 ## FluidAudio
 
 Copyright Fluid Inference. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https://github.com/FluidInference/FluidAudio>

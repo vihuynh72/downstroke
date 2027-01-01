@@ -15,7 +15,6 @@ final class WebMicrophone: NSObject {
         case ended(String?)
     }
 
-    static let rate = 16_000
     private let onEvent: (Event) -> Void
     private let web: WKWebView
     private var isReady = false, isWanted = false, isListening = false
@@ -88,7 +87,7 @@ final class WebMicrophone: NSObject {
 
     private static let page = """
     <!doctype html><html><body><script>
-    const targetRate = \(rate);
+    const targetRate = \(Speech.rate);
     const post = message => window.webkit.messageHandlers.capture.postMessage(message);
     const encode = samples => {
       const bytes = new Uint8Array(samples.buffer, 0, samples.length * 2);
