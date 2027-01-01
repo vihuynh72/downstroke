@@ -5,7 +5,7 @@ import DictationKit
 /// Puts the parts together, and gets everything ready that macOS has to allow first.
 @MainActor
 final class Dictating {
-    let archive = Archive()
+    let archive = Archive(), learner = Learner()
     private let listener = Listener(), bar: Bar, session: Session, watch: KeyWatch
     /// What a click on a line with a button does.
     private var act = {}
@@ -30,6 +30,7 @@ final class Dictating {
                 return Fit.fitted(text, before: before, after: after) { !names.stand(atTheStartOf: text) && Fit.isKnown($0) }
             },
             write: { text, place, isBehindSelection in try await desk.insert(text, at: place, behindSelection: isBehindSelection) },
+            written: { [learner] in learner.watch($0) { await desk.textNow() } },
             takesEscape: { watch?.takesEscape = $0 },
             rewrite: { text, place in try await desk.replaceLast(with: text, sincePress: sincePress(), at: place) },
             warmUp: scribe.warmUp,
@@ -40,6 +41,7 @@ final class Dictating {
         let keys = KeyWatch { sign in DispatchQueue.main.async { session.take(sign) } }
         (watch, self.watch, self.session, self.bar) = (keys, keys, session, bar)
         session.end = keys.end
+        learner.onName = { [weak session] in session?.mention("Learned \($0)", sign: "character.book.closed") }
         bar.onClick = { [weak self] in
             if case .notice(_, _, isButton: true) = bar.model.state { self?.act() } else { session.click() }
         }

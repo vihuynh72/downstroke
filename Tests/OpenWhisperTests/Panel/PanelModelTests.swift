@@ -138,6 +138,8 @@ import Testing
     @Test func aCorrectionThatWasBegunIsNotLost() async throws {
         try await open(["two", "one"])
         let rows = try #require(panel.rows)
+        var learned: [String] = []
+        panel.onCorrection = { learned.append("\($0) -> \($1)") }
         panel.correct(rows[0])
         panel.correction = "one, corrected"
         panel.copy(rows[1])
@@ -148,6 +150,7 @@ import Testing
         await panel.settle()
         #expect(panel.correction == nil && texts == ["two, corrected"])
         #expect(try await saved() == ["one, corrected", "two, corrected"])
+        #expect(learned == ["one -> one, corrected", "two -> two, corrected"])
     }
 
     @Test func aDeletedRowCanComeBack() async throws {

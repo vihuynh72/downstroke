@@ -42,7 +42,7 @@ private actor Reader: Hearing {
     /// Where the cursor is, what Scribe makes of an order, and what has taken the place of the text before it.
     private var place = Place(app: "Notes", bundle: "com.apple.Notes", window: "Ideas"), rewritten: [String] = []
     private var scribe: (String) async throws -> ScribeAnswer = { ScribeAnswer(kind: .write, text: $0) }
-    private var takesEscape = false
+    private var takesEscape = false, stands: [String] = []
 
     deinit { try? FileManager.default.removeItem(at: folder) }
 
@@ -66,6 +66,7 @@ private actor Reader: Hearing {
                 self.written.append(text + (isBehindSelection ? " (behind)" : ""))
                 try await self.write(text)
             },
+            written: { self.stands.append($0) },
             takesEscape: { self.takesEscape = $0 },
             rewrite: { text, _ in self.rewritten.append(text) },
             scribe: { said, _ in try await self.scribe(said) }))
@@ -117,7 +118,7 @@ private actor Reader: Hearing {
         await hold(session)
         session.take(.finish)
         #expect(await soon { shown.last == .hidden })
-        #expect(written == ["hello"])
+        #expect(written == ["hello"] && stands == ["hello"])
         #expect(await archive.recent(1).map { [$0.heard, $0.text] } == [["um hello", "hello"]])
     }
 
@@ -173,7 +174,17 @@ private actor Reader: Hearing {
         await hold(session)
         session.take(.finish)
         #expect(await soon { shown.contains(.notice("No text field there", sign: "doc.on.clipboard")) })
-        #expect(await soon { shown.last == .hidden })
+        #expect(await soon { shown.last == .hidden } && stands.isEmpty)
+    }
+
+    @Test func whatWasLearnedIsSaidOnlyWhileNobodyTalks() async {
+        let session = session([])
+        await hold(session)
+        session.mention("Learned Paradev", sign: "book")
+        #expect(shown.last == .listening(isScribe: false, since: nil))
+        session.take(.cancel)
+        session.mention("Learned Paradev", sign: "book")
+        #expect(shown.last == .notice("Learned Paradev", sign: "book"))
     }
 
     @Test func aMicrophoneThatDoesNotOpenEndsItWithALine() async {

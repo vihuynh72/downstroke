@@ -19,6 +19,8 @@ final class Session {
         var fitted: (String, Place) -> String = { text, _ in text }
         /// Writes it there, instead of what is selected or behind it. It throws one line for the person when that did not work.
         var write: (String, Place, _ isBehindSelection: Bool) async throws -> Void
+        /// It stands there now, and the person can begin to correct it.
+        var written: (String) -> Void = { _ in }
         /// Whether Escape is ours and not for the app in front.
         var takesEscape: (Bool) -> Void = { _ in }
         /// Puts a new version where the last text stands.
@@ -183,6 +185,7 @@ final class Session {
         guard wanted[talk.id] != nil else { return }
         // By now the text before this one has arrived, and this one has to fit behind it.
         try await parts.write(parts.fitted(text, parts.place()), place, false)
+        parts.written(text)
     }
 
     private func scribe(_ said: String, of talk: Talk, at place: Place) async throws {
@@ -203,6 +206,9 @@ final class Session {
         }
         if let trouble = answer.trouble { tell(trouble, sign: "exclamationmark") }
     }
+
+    /// Something good to know, while the bar has nothing else to say.
+    func mention(_ line: String, sign: String) { if talk == nil, wanted.isEmpty, said == nil { tell(line, sign: sign) } }
 
     private func tell(_ line: String, sign: String) { tell(.notice(line, sign: sign), for: patience) }
 

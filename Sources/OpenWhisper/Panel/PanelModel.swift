@@ -41,6 +41,8 @@ final class PanelModel {
 
     /// The text is on the clipboard, and the panel has done what it is for.
     @ObservationIgnored var onCopy: (Dictation) -> Void = { _ in }
+    /// The person has corrected a text, from this to that.
+    @ObservationIgnored var onCorrection: (String, String) -> Void = { _, _ in }
     @ObservationIgnored var onLeave = {}
     /// For somebody who cannot see which row is chosen.
     @ObservationIgnored var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
@@ -245,6 +247,7 @@ final class PanelModel {
         correction = nil
         // With nothing in it, it would be deleted without a way back.
         guard text != rows![i].text, text.contains(where: { !$0.isWhitespace }) else { return }
+        onCorrection(rows![i].text, text)
         rows![i].text = text
         let id = rows![i].id
         write("The correction was not saved") { try await $0.change(id, text: text) }
