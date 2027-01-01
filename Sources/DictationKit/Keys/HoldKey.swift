@@ -57,16 +57,20 @@ public struct HoldKey: Sendable {
 
     /// The presses of Control while the talk key stays down.
     private struct Taps {
-        private var start: TimeInterval?, lastEnd = -TimeInterval.infinity, isSecond = false
+        private var start: TimeInterval?, isSecond = false
+        /// The last press, when it was a tap.
+        private(set) var last: (start: TimeInterval, end: TimeInterval)?
 
-        mutating func press(at time: TimeInterval) { (start, isSecond) = (time, time - lastEnd <= longestGap) }
+        mutating func press(at time: TimeInterval) {
+            (start, isSecond) = (time, last.map { time - $0.end <= longestGap } ?? false)
+        }
 
         /// Whether this was the second of two taps.
         mutating func release(at time: TimeInterval) -> Bool {
             guard let start else { return false }
-            let isTap = time - start < shortestHold
-            (self.start, lastEnd) = (nil, isTap ? time : -.infinity)
-            return isTap && isSecond
+            self.start = nil
+            last = time - start < shortestHold ? (start, time) : nil
+            return last != nil && isSecond
         }
     }
 
@@ -104,7 +108,9 @@ public struct HoldKey: Sendable {
         case (.release, .held(let start, _, let isSecond)):
             // It can come up just before Control, which was tapped twice while it was down.
             if control.release(at: time) { return lock() }
-            if time - start >= Self.shortestHold { return stop(.finish) }
+            // Two keys are pressed for as long as both are down, and the talk key may take its time to come up after Control.
+            let isLate = control.last.map { $0.start == start && time - $0.end < Self.shortestHold } ?? false
+            if time - start >= Self.shortestHold, !isLate { return stop(.finish) }
             if isSecond { return lock() }
             state = .tapped(at: time)
             return []

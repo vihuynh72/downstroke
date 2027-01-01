@@ -110,8 +110,8 @@ import Testing
         }
     }
 
-    /// From both keys at the same moment to one every seventh of a second.
-    private let speeds = [0, 0.03, 0.08, 0.14]
+    /// From both keys at the same moment to one every quarter of a second.
+    private let speeds = [0, 0.03, 0.08, 0.15, 0.25]
     /// Both keys pressed twice: whichever goes down first, whether they both come up between the two or one of them stays down,
     /// and whichever comes up first at the end.
     private var bothTwice: [String] {
