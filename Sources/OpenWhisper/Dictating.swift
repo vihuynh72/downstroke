@@ -12,7 +12,7 @@ final class Dictating {
     private var act = {}
 
     init() {
-        let desk = Desk(), bar = Bar(meter: listener.meter), scribe = Scribe()
+        let desk = Desk(), bar = Bar(meter: listener.meter), scribe = Scribe(), tidy = Tidy()
         // The session needs the time since the last key, and the keys need the session.
         var watch: KeyWatch?
         func sincePress() -> Duration { watch?.sincePress ?? .zero }
@@ -21,10 +21,9 @@ final class Dictating {
         let session = Session(parts: .init(
             listener: listener, archive: archive, show: bar.show,
             place: { await desk.place(sincePress: sincePress()) },
-            tidied: { text, _ in
+            tidied: { text, place in
                 names = Words().alikes()
-                // A long text takes a moment.
-                return await Task.detached { [names] in names.corrected(text) }.value
+                return await tidy.tidied(text, for: PlaceKind(place), names: names, within: .milliseconds(400))
             },
             fitted: { text, place in
                 guard case .text(let before, _, let after) = place.field else { return text }
@@ -34,7 +33,7 @@ final class Dictating {
             written: { [learner] in learner.watch($0) { await desk.textNow() } },
             takesEscape: { watch?.takesEscape = $0 },
             rewrite: { text, place in try await desk.replaceLast(with: text, sincePress: sincePress(), at: place) },
-            warmUp: scribe.warmUp,
+            warmUp: { mode in if mode == .scribe { scribe.warmUp() } else { Task { await tidy.getReady() } } },
             scribe: { said, place in
                 let last = await desk.lastText(sincePress: sincePress())
                 return try await scribe.run(ScribeJob(said, at: place, last: last.map { $0.age < .seconds(300) ? $0.text : "" } ?? ""))

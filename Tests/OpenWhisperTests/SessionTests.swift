@@ -70,6 +70,7 @@ private actor Reader: Hearing {
             takesEscape: { self.takesEscape = $0 },
             rewrite: { text, _ in self.rewritten.append(text) },
             scribe: { said, _ in try await self.scribe(said) }))
+        session.shortcut = .zero
         session.end = { [weak session] sign in
             self.ended.append(sign)
             session?.take(sign)
@@ -136,6 +137,8 @@ private actor Reader: Hearing {
 
     @Test func escapeThrowsItAway() async {
         let session = session(["one"])
+        // On a busy Mac this can take longer than a slip.
+        session.shortest = 60
         await hold(session)
         session.take(.cancel)
         #expect(shown.last == .hidden)
@@ -166,14 +169,39 @@ private actor Reader: Hearing {
         #expect(written == ["one"] && shown.last == .hidden)
     }
 
+    @Test func aShortcutLeavesTheMusicAndTheAnswer() async {
+        let session = session(["what does idempotent mean", "", ""])
+        scribe = { _ in ScribeAnswer(kind: .answer, text: "Twice is like once") }
+        await ask(session)
+        session.shortcut = .milliseconds(200)
+        session.take(.begin(.dictate))
+        try? await Task.sleep(for: .milliseconds(50))
+        session.take(.cancel)
+        #expect(shown.last == .answer("Twice is like once"))
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(shown.last == .answer("Twice is like once") && !muted)
+        await hold(session)
+        #expect(!muted)
+        #expect(await soon { muted })
+        session.take(.cancel)
+        #expect(await soon { !muted } && shown.last == .hidden)
+    }
+
+    @Test func aLongOneThatWasThrownAwayIsNotLostAndTheBarSaysSo() async {
+        let session = session(["a very long story"])
+        (session.shortest, session.long) = (0, 0)
+        await hold(session)
+        session.take(.cancel)
+        #expect(await soon { shown.last == .notice("Not written. You find it in your texts", sign: "tray") } && written.isEmpty)
+    }
+
     @Test func whenNothingTakesTheTextTheBarSaysSo() async {
-        struct Nowhere: LocalizedError { let errorDescription: String? = "No text field there" }
         let session = session(["hello"])
         session.patience = .milliseconds(50)
-        write = { _ in throw Nowhere() }
+        write = { _ in throw DeskError.elsewhere }
         await hold(session)
         session.take(.finish)
-        #expect(await soon { shown.contains(.notice("No text field there", sign: "doc.on.clipboard")) })
+        #expect(await soon { shown.contains(.notice(DeskError.elsewhere.localizedDescription, sign: "doc.on.clipboard")) })
         #expect(await soon { shown.last == .hidden } && stands.isEmpty)
     }
 
