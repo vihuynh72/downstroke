@@ -24,10 +24,13 @@ public enum Fit {
     /// These stand right behind a word.
     private static let closing = ",.;:!?)]}”’…%"
 
-    /// Whether the dictionary of macOS has a word as it is written.
+    /// Whether the dictionary of macOS has a word as it is written. "Colour" is one as well.
     public static func isKnown(_ word: String) -> Bool {
-        NSSpellChecker.shared.checkSpelling(of: word, startingAt: 0, language: "en", wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+        languages.contains { NSSpellChecker.shared.checkSpelling(of: word, startingAt: 0, language: $0, wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound }
     }
+
+    /// In a language that is not there every word would be right.
+    private static let languages = ["en"] + NSSpellChecker.shared.availableLanguages.filter { $0 == "en_GB" }
 
     /// Whether the next word belongs right behind this, as after a bracket or "@".
     private static func opens(_ line: Substring) -> Bool {

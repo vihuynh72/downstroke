@@ -1,9 +1,11 @@
 @testable import DictationKit
+import Foundation
 import Testing
 
 /// Nothing in here needs the model of macOS: it is not on every machine.
 @Suite struct TidyTests {
     private let names = SoundAlikes(["Claude", "Notion"], misheard: ["Claude": ["clock"]]) { _ in true }
+    private let tidy = Tidy(habits: URL(filePath: "/nobody has counted"))
 
     @Test(arguments: [
         ("I want to, I want to go home early.", "I want to go home early."), ("The the button does not work.", "The button does not work."), ("So the, the idea is that it learns.", "So the idea is that it learns."),
@@ -47,7 +49,7 @@ import Testing
     /// With the time used up nobody asks the model any more.
     @Test func whatTakesTooLongStaysAsItWasSaid() async {
         let said = "I think we should use React. Actually, no, let's use Svelte."
-        #expect(await Tidy().tidied(said, for: .chat, names: names, within: .zero) == said)
+        #expect(await tidy.tidied(said, for: .chat, names: names, within: .zero) == said)
     }
 
     /// A small model can keep the wrong half, answer the text, make something up or turn the meaning around.
@@ -67,5 +69,18 @@ import Testing
         (.chat, "First this, new line, then that. New paragraph. Bye.", "First this,\nThen that.\n\nBye."), (.promptInTerminal, "Fix it. New line. Test it.", "Fix it. Test it."), (.text, "It adds a new line, always.", "It adds a new line, always."),
         (.promptInTerminal, "Ask clock to, ask clock to fix it at three, no, four.", "Ask Claude to fix it at four."), (.chat, "", ""),
         (.mail, "Hi Sam, could you send it on Monday, no, Tuesday? Thanks, Kim.", "Hi Sam,\n\nCould you send it on Tuesday?\n\nThanks,\nKim"),
-    ]) func thePlaceDecides(kind: PlaceKind, heard: String, written: String) async { #expect(await Tidy().tidied(heard, for: kind, names: names) == written) }
+    ]) func thePlaceDecides(kind: PlaceKind, heard: String, written: String) async { #expect(await tidy.tidied(heard, for: kind, names: names) == written) }
+
+    /// `share` is how many of their messages end with a full stop.
+    @Test(arguments: [
+        (nil, "Yes.", "Yes"), (nil, "I will be there at 5. Save me a seat.", "I will be there at 5. Save me a seat."), (0.6, "Yes.", "Yes."),
+        (0.1, "I will be there at 5. Save me a seat.", "I will be there at 5. Save me a seat"), (0.1, "I use version 2.1.", "I use version 2.1"),
+        (0.1, "Are you coming?", "Are you coming?"), (0.1, "Wait...", "Wait..."), (0.1, "See you at 5 p.m.", "See you at 5 p.m."),
+    ] as [(Double?, String, String)]) func aMessageEndsTheWayTheyEndThem(share: Double?, heard: String, written: String) async throws {
+        let habits = URL.temporaryDirectory.appending(path: "\(UUID()).json"), tidy = Tidy(habits: habits)
+        defer { try? FileManager.default.removeItem(at: habits) }
+        if let share { try Data(#"{ "chat": { "startsSmall": 0.1, "endsWithStop": \#(share), "texts": 1372 } }"#.utf8).write(to: habits) }
+        #expect(await tidy.tidied(heard, for: .chat, names: names) == written)
+        for kind in [PlaceKind.prompt, .text] { #expect(await tidy.tidied(heard, for: kind, names: names) == heard) }
+    }
 }
