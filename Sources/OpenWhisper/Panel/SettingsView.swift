@@ -5,17 +5,11 @@ struct SettingsView: View {
     let settings: Settings
 
     var body: some View {
-        ScrollViewReader { scroll in
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Array(settings.lines.enumerated()), id: \.offset) { i, line in
-                        if line.isApart { Ink.raised.frame(height: 1).padding(.horizontal, 12).padding(.vertical, 8) }
-                        LineView(line: line, isChosen: settings.chosen == i).onHover { if $0 { settings.chosen = i } }
-                    }
-                }
+        RowList(choice: settings.choice) {
+            ForEach(Array(settings.lines.enumerated()), id: \.offset) { i, line in
+                if line.isApart { Ink.raised.frame(height: 1).padding(.horizontal, 12).padding(.vertical, 8) }
+                LineView(line: line, isChosen: settings.choice.id == i).onHover { if $0 { settings.point(at: i) } }
             }
-            .contentMargins(PanelView.inset, for: .scrollContent).scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
-            .onChange(of: settings.steps) { scroll.scrollTo(settings.chosen) }
         }
     }
 }

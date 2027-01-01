@@ -83,9 +83,9 @@ extension Settings.Mac {
         #expect(defaults.string(forKey: InputDevice.setting) == "desk" && settings.lines.map(\.icon) == ["", "", "checkmark"])
         // Back on the line that led there, and in again on what counts.
         press(.leave)
-        #expect(settings.page == .all && settings.lines[settings.chosen].value == "Studio Display Microphone")
+        #expect(settings.page == .all && settings.lines[settings.choice.id!].value == "Studio Display Microphone")
         press(.take)
-        #expect(settings.chosen == 2)
+        #expect(settings.choice.id == 2)
         press(.up, .up, .up, .take, .leave, .leave)
         #expect(defaults.string(forKey: InputDevice.setting) == nil && settings.page == nil)
     }
