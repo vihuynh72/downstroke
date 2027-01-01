@@ -21,6 +21,8 @@ public enum KeySign: Equatable, Sendable {
     /// Throw away what was heard. It also comes for Escape when nobody is heard, so that a text that is still being written
     /// can be stopped.
     case cancel
+    /// Write the last text once more.
+    case again
 }
 
 /// Decides what the talk key means: hold it and talk, or tap it twice and talk with free hands. Times are in seconds.
@@ -39,6 +41,8 @@ public struct HoldKey: Sendable {
         case look(isHeld: Bool)
         /// Something other than a key ends it, such as a click, or the Mac going to sleep.
         case end(KeySign)
+        /// Control and Command were pressed and let go, and nothing else.
+        case again
     }
 
     private enum State {
@@ -105,6 +109,8 @@ public struct HoldKey: Sendable {
             return stop(.cancel)
         case (.end(let sign), _) where isListening:
             return stop(sign)
+        case (.again, .idle):
+            return [.again]
         default:
             return []
         }

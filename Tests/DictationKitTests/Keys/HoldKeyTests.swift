@@ -153,6 +153,15 @@ import Testing
         #expect(signs([(0, .end(.finish))]).isEmpty)
     }
 
+    // MARK: The last text once more
+
+    @Test func asksForTheLastTextOnlyWhileNobodyIsHeard() {
+        #expect(signs([(0, .again)]) == [.again])
+        #expect(signs([(0, press), (1, .again), (2, .release), (3, .again)]) == [.begin(.dictate), .finish, .again])
+        #expect(signs([(0, press), (0.1, .release), (0.2, .again)]) == [.begin(.dictate)])
+        #expect(signs(twice + [(3, .again)]) == [.begin(.dictate), .lock])
+    }
+
     @Test func nothingHappensWithoutTheKey() {
         #expect(signs([(0, .control), (1, letter), (2, letterWithControl), (3, .release), (4, isUp), (5, isHeld)]).isEmpty)
     }

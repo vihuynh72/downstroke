@@ -7,11 +7,21 @@ import Testing
 /// A keyboard that is only there for the test. Nothing of it reaches the system.
 private final class Keyboard: @unchecked Sendable {
     var signs: [KeySign] = []
-    var isWillowRunning = false
+    var isWillowRunning = false, isLocked = false, hidesKeys = false
     /// What macOS would say about the talk key.
     var isHeld = true
+    /// There for as long as the watch keeps the display on.
+    weak var awake: NSObject?
     private(set) lazy var watch = KeyWatch(
-        isWillowRunning: { self.isWillowRunning }, isHeld: { _ in self.isHeld }, onSign: { self.signs.append($0) })
+        mac: .init(
+            isWillowRunning: { self.isWillowRunning }, isLocked: { self.isLocked }, hidesKeys: { self.hidesKeys },
+            isHeld: { _ in self.isHeld },
+            stayAwake: {
+                let token = NSObject()
+                self.awake = token
+                return token
+            }),
+        onSign: { self.signs.append($0) })
     /// The events of a test happened in the last three seconds.
     private let start = ProcessInfo.processInfo.systemUptime - 3
 
@@ -38,6 +48,20 @@ private final class Keyboard: @unchecked Sendable {
     private let left = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x20)
     private let right = CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x40)
     private let plain: [KeySign] = [.begin(.dictate), .finish]
+    private typealias Key = (code: Int, flags: CGEventFlags)
+    private let leftControl = (kVK_Control, CGEventFlags(rawValue: CGEventFlags.maskControl.rawValue | 0x1))
+    private let leftCommand = (kVK_Command, CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x8))
+    private let leftShift = (kVK_Shift, CGEventFlags(rawValue: CGEventFlags.maskShift.rawValue | 0x2))
+
+    /// Two keys go down one after the other, something happens, and they come up again in the same order.
+    private func together(_ first: Key, _ second: Key, from time: Double = 0, meanwhile: (CGEventFlags) -> Void = { _ in }) {
+        let both = first.flags.union(second.flags)
+        keys.turn(first.code, first.flags, at: time)
+        keys.turn(second.code, both, at: time + 0.05)
+        meanwhile(both)
+        keys.turn(first.code, second.flags, at: time + 0.4)
+        keys.turn(second.code, at: time + 0.45)
+    }
 
     // MARK: Which key it is
 
@@ -147,18 +171,111 @@ private final class Keyboard: @unchecked Sendable {
         #expect(keys.signs == plain)
     }
 
-    @Test func escapeThrowsItAway() {
-        keys.turn(kVK_Function, fn, at: 0)
-        keys.send(.keyDown, kVK_Escape, at: 1)
-        #expect(keys.signs == [.begin(.dictate), .cancel])
-    }
-
     @Test func controlAndALetterAreTyping() {
         for (time, flags) in [(0, fn), (0.1, []), (0.2, fn), (0.3, [])] { keys.turn(kVK_Function, flags, at: time) }
         keys.turn(kVK_Control, control, at: 1)
         keys.send(.keyDown, kVK_ANSI_C, control, at: 1.1)
         keys.turn(kVK_Control, at: 1.2)
         #expect(keys.signs == [.begin(.dictate), .lock, .change(.scribe), .change(.dictate)])
+    }
+
+    // MARK: Escape
+
+    /// The hot key gives the sign, and the app in front does not get the key. So it must not count a second time.
+    @MainActor @Test func escapeDoesNotCountHereWhileItIsTaken() {
+        keys.watch.takesEscape = true
+        keys.turn(kVK_Function, fn, at: 0)
+        keys.send(.keyDown, kVK_Escape, fn, at: 0.1)
+        #expect(keys.signs == [.begin(.dictate)])
+        #expect(keys.watch.sincePress > .seconds(10))
+    }
+
+    @MainActor @Test func otherwiseEscapeIsAKeyForTheAppInFront() {
+        keys.watch.takesEscape = true
+        keys.watch.takesEscape = false
+        keys.send(.keyDown, kVK_Escape, at: 0)
+        #expect(keys.signs.isEmpty)
+        #expect(keys.watch.sincePress < .seconds(10))
+    }
+
+    // MARK: The last text once more
+
+    @Test func controlAndCommandAskForTheLastText() {
+        // Right after a capital letter.
+        keys.turn(kVK_Shift, leftShift.1, at: 0)
+        keys.send(.keyDown, kVK_ANSI_A, leftShift.1, at: 0.05)
+        keys.turn(kVK_Shift, at: 0.1)
+        together(leftControl, leftCommand, from: 0.15)
+        together(leftCommand, leftControl, from: 1)
+        #expect(keys.signs == [.again, .again])
+    }
+
+    @Test func theyAskOnlyOnceBothHaveComeUp() {
+        keys.turn(kVK_Control, leftControl.1, at: 0)
+        keys.turn(kVK_Command, leftControl.1.union(leftCommand.1), at: 0.1)
+        keys.turn(kVK_Control, leftCommand.1, at: 0.2)
+        #expect(keys.signs.isEmpty)
+        keys.turn(kVK_Command, at: 0.3)
+        #expect(keys.signs == [.again])
+    }
+
+    @Test func asPartOfAShortcutTheyAskForNothing() {
+        together(leftControl, leftCommand) { keys.send(.keyDown, kVK_ANSI_Q, $0, at: 0.1) }
+        together(leftControl, leftCommand, from: 0.5) { keys.send(.leftMouseDown, 0, $0, at: 0.6) }
+        together(leftControl, leftCommand, from: 1) {
+            keys.turn(kVK_Shift, $0.union(leftShift.1), at: 1.1)
+            keys.turn(kVK_Shift, $0, at: 1.2)
+        }
+        #expect(keys.signs.isEmpty)
+    }
+
+    @Test func theRestOfALongerShortcutAsksForNothing() {
+        let both = leftControl.1.union(leftCommand.1)
+        keys.turn(kVK_Shift, leftShift.1, at: 0)
+        keys.turn(kVK_Control, leftShift.1.union(leftControl.1), at: 0.1)
+        keys.turn(kVK_Command, leftShift.1.union(both), at: 0.2)
+        keys.send(.keyDown, kVK_ANSI_4, leftShift.1.union(both), at: 0.3)
+        keys.turn(kVK_Shift, both, at: 0.4)
+        keys.turn(kVK_Control, leftCommand.1, at: 0.5)
+        keys.turn(kVK_Command, at: 0.6)
+        #expect(keys.signs.isEmpty)
+    }
+
+    @Test func togetherWithFnTheyAskForNothing() {
+        keys.turn(kVK_Function, fn, at: 0)
+        keys.send(.keyDown, kVK_Home, fn, at: 0.1)
+        keys.turn(kVK_Control, fn.union(leftControl.1), at: 0.5)
+        keys.turn(kVK_Command, fn.union(leftControl.1).union(leftCommand.1), at: 0.6)
+        keys.turn(kVK_Control, fn.union(leftCommand.1), at: 0.7)
+        keys.turn(kVK_Command, fn, at: 0.8)
+        keys.turn(kVK_Function, at: 0.9)
+        #expect(keys.signs == [.begin(.dictate), .cancel])
+    }
+
+    @Test func onlyTheLeftKeysTogetherCount() {
+        together((kVK_RightControl, .init(rawValue: CGEventFlags.maskControl.rawValue | 0x2000)), leftCommand)
+        together(leftControl, (kVK_RightCommand, .init(rawValue: CGEventFlags.maskCommand.rawValue | 0x10)), from: 0.5)
+        for (key, time) in [(leftControl, 1.0), (leftCommand, 1.5)] {
+            keys.turn(key.0, key.1, at: time)
+            keys.turn(key.0, at: time + 0.1)
+        }
+        #expect(keys.signs.isEmpty)
+    }
+
+    /// Even when the key that is hidden ends the hiding, by going on to another field.
+    @Test func whileMacOSHidesKeysItCouldBeAShortcut() {
+        keys.hidesKeys = true
+        together(leftControl, leftCommand)
+        together(leftControl, leftCommand, from: 0.5) { _ in keys.hidesKeys = false }
+        #expect(keys.signs.isEmpty)
+        together(leftControl, leftCommand, from: 1)
+        #expect(keys.signs == [.again])
+    }
+
+    @Test func whileWillowRunsTheyBelongToIt() {
+        keys.isWillowRunning = true
+        together(leftControl, leftCommand)
+        #expect(keys.signs.isEmpty)
     }
 
     // MARK: What the app does itself
@@ -218,6 +335,24 @@ private final class Keyboard: @unchecked Sendable {
         keys.turn(kVK_Function, fn, at: 0)
         center.post(name: name, object: nil)
         #expect(keys.signs == [.begin(.dictate), .cancel])
+    }
+
+    /// Anybody could talk into the app behind it, or have the last text written there.
+    @Test func nothingBeginsOnTheLockScreen() {
+        keys.isLocked = true
+        keys.turn(kVK_Function, fn, at: 0)
+        keys.turn(kVK_Function, at: 1)
+        together(leftControl, leftCommand, from: 1.1)
+        #expect(keys.signs.isEmpty)
+    }
+
+    @Test func theDisplayStaysOnWhileSomebodyIsHeard() {
+        keys.turn(kVK_Function, at: 0)
+        #expect(keys.awake == nil)
+        keys.turn(kVK_Function, fn, at: 0.1)
+        #expect(keys.awake != nil)
+        keys.turn(kVK_Function, at: 1)
+        #expect(keys.signs == plain && keys.awake == nil)
     }
 
     @Test func afterAClickOnTheBarTheKeyBeginsAgain() {
