@@ -12,8 +12,8 @@ import Testing
 
     private let press = HoldKey.Event.press(withControl: false)
     private let pressWithControl = HoldKey.Event.press(withControl: true)
-    private let letter = HoldKey.Event.other(withControl: false)
-    private let letterWithControl = HoldKey.Event.other(withControl: true)
+    private let control = HoldKey.Event.control(isDown: true)
+    private let letter = HoldKey.Event.other
     private let isHeld = HoldKey.Event.look(isHeld: true)
     private let isUp = HoldKey.Event.look(isHeld: false)
     /// Two taps: from here on it goes on without the key.
@@ -69,33 +69,107 @@ import Testing
     // MARK: Scribe
 
     @Test func controlMakesItScribeInEitherOrder() {
-        #expect(signs([(0, press), (0.1, .control), (1, .release)]) == [.begin(.dictate), .change(.scribe), .finish])
+        #expect(signs([(0, press), (0.1, control), (1, .release)]) == [.begin(.dictate), .change(.scribe), .finish])
         #expect(signs([(0, pressWithControl), (1, .release)]) == [.begin(.scribe), .finish])
-        #expect(signs(twice + [(3, .control), (4, .control)]) == [.begin(.dictate), .lock, .change(.scribe)])
     }
 
     @Test func bothKeysTwiceKeepScribeOn() {
         #expect(signs([(0, pressWithControl), (0.1, .release), (0.3, pressWithControl), (0.4, .release)])
             == [.begin(.scribe), .lock])
-        #expect(signs([(0, press), (0.02, .control), (0.1, .release), (0.3, press), (0.32, .control), (0.4, .release)])
+        #expect(signs([(0, press), (0.02, control), (0.1, .release), (0.3, press), (0.32, control), (0.4, .release)])
             == [.begin(.dictate), .change(.scribe), .lock])
         // Control came only with the second press, or between the two.
         #expect(signs([(0, press), (0.1, .release), (0.3, pressWithControl), (0.4, .release)])
             == [.begin(.dictate), .change(.scribe), .lock])
-        #expect(signs([(0, press), (0.1, .release), (0.2, .control), (0.3, pressWithControl), (0.4, .release)])
+        #expect(signs([(0, press), (0.1, .release), (0.2, control), (0.3, pressWithControl), (0.4, .release)])
             == [.begin(.dictate), .change(.scribe), .lock])
     }
 
     @Test func afterScribeTheNextOneIsPlainAgain() {
-        #expect(signs([(0, pressWithControl), (1, .release), (2, .control), (3, press)])
+        #expect(signs([(0, pressWithControl), (1, .release), (2, control), (3, press)])
             == [.begin(.scribe), .finish, .begin(.dictate)])
+    }
+
+    // MARK: Twice, in every order
+
+    /// `F` and `C` are Fn and Control going down, `f` and `c` coming up, each `step` seconds after the one before. A space is a
+    /// pause of five seconds.
+    private func signs(_ keys: String, step: Double) -> [KeySign] {
+        var key = HoldKey(), time = 0.0, isFnDown = false, isControlDown = false
+        return keys.flatMap { letter in
+            time += letter == " " ? 5 : step
+            switch letter {
+            case "F", "f":
+                isFnDown = letter == "F"
+                return key.take(isFnDown ? .press(withControl: isControlDown) : .release, at: time)
+            case "C", "c":
+                isControlDown = letter == "C"
+                return key.take(.control(isDown: isControlDown), at: time)
+            default: return key.take(.look(isHeld: isFnDown), at: time)
+            }
+        }
+    }
+
+    /// From both keys at the same moment to one every quarter of a second.
+    private let speeds = [0, 0.03, 0.08, 0.15, 0.25]
+    /// Both keys pressed twice: whichever goes down first, whether they both come up between the two or one of them stays down,
+    /// and whichever comes up first at the end.
+    private var bothTwice: [String] {
+        ["FC", "CF"].flatMap { down in
+            ["fcFC", "fcCF", "cfFC", "cfCF", "fF", "cC"].flatMap { between in ["fc", "cf"].map { down + between + $0 } }
+        }
+    }
+    private func scribe(_ keys: String) -> [KeySign] {
+        keys.first == "F" ? [.begin(.dictate), .change(.scribe)] : [.begin(.scribe)]
+    }
+
+    @Test func bothKeysTwiceAreScribeWithFreeHands() {
+        for keys in bothTwice { for speed in speeds {
+            #expect(signs(keys, step: speed) == scribe(keys) + [.lock], "\(keys) at \(speed)")
+        } }
+    }
+
+    @Test func theNextPressEndsItWhicheverKeyComesFirst() {
+        let ends = ["Ff", "FCfc", "FCcf", "CFfc", "CFcf"]
+        for keys in bothTwice { for end in ends { for speed in speeds {
+            #expect(signs(keys + " " + end + " F", step: speed) == scribe(keys) + [.lock, .finish, .begin(.dictate)],
+                    "\(keys) and \(end) at \(speed)")
+        } } }
+        // A dictation stays one, also with Control at its end.
+        for end in ends { for speed in speeds {
+            #expect(signs("FfFf " + end + " F", step: speed) == [.begin(.dictate), .lock, .finish, .begin(.dictate)])
+        } }
+    }
+
+    @Test func controlWithOnlyOneOfTheTwoIsEnough() {
+        for keys in ["FCfcFf", "FCcfFf", "CFfcFf", "CFcfFf", "FCfFcf", "CFfFcf"] { for speed in speeds {
+            #expect(signs(keys, step: speed) == scribe(keys) + [.lock], "\(keys) at \(speed)")
+        } }
+        for keys in ["FfFCfc", "FfFCcf", "FfCFfc", "FfCFcf"] { for speed in speeds {
+            #expect(signs(keys, step: speed) == [.begin(.dictate), .change(.scribe), .lock], "\(keys) at \(speed)")
+        } }
+    }
+
+    @Test func aHoldWithBothKeysEndsWithFn() {
+        let holds = ["FC fc", "FC cf", "CF fc", "CF cf", "FCc f", "CFc f", "FCcC fc", "FCcC cf", "FCfcFC fc", "CFfF cf", "FCc Cc f"]
+        // Control was only tapped, in a first touch and in the hold after it, or long after the beginning.
+        let taps = ["FCcfFCc f", "CFcfCFc f", "F Cfc", "F Ccf"]
+        for keys in holds + taps { for speed in speeds {
+            #expect(signs(keys, step: speed) == scribe(keys) + [.finish], "\(keys) at \(speed)")
+        } }
+    }
+
+    /// Fn comes up first and goes down last, so it pauses for longer than the person.
+    @Test func thePauseIsTheOneBetweenTheTwoPresses() {
+        #expect(signs([(0, pressWithControl), (0.1, .release), (0.15, .control(isDown: false)), (0.48, control),
+                       (0.55, pressWithControl), (0.65, .release)]) == [.begin(.scribe), .lock])
     }
 
     // MARK: Other keys
 
     @Test func anotherKeyMakesItAShortcut() {
         #expect(signs([(0, press), (0.2, letter), (0.5, .release)]) == [.begin(.dictate), .cancel])
-        #expect(signs([(0, press), (0.1, .control), (0.2, letterWithControl), (0.5, .release)])
+        #expect(signs([(0, press), (0.1, control), (0.2, letter), (0.5, .release)])
             == [.begin(.dictate), .change(.scribe), .cancel])
         #expect(signs([(0, press), (0.1, .release), (0.2, letter), (0.3, press)])
             == [.begin(.dictate), .cancel, .begin(.dictate)])
@@ -103,8 +177,8 @@ import Testing
 
     @Test func aBumpedKeyLaterOnChangesNothing() {
         #expect(signs([(0, press), (0.29, letter)]) == [.begin(.dictate), .cancel])
-        #expect(signs([(0, press), (0.3, letter), (60, letterWithControl), (61, .release)]) == [.begin(.dictate), .finish])
-        #expect(signs([(0, press), (0.1, .control), (5, letterWithControl), (6, .release)])
+        #expect(signs([(0, press), (0.3, letter), (60, letter), (61, .release)]) == [.begin(.dictate), .finish])
+        #expect(signs([(0, press), (0.1, control), (5, letter), (6, .release)])
             == [.begin(.dictate), .change(.scribe), .finish])
     }
 
@@ -112,12 +186,9 @@ import Testing
         #expect(signs(twice + [(3, letter), (4, letter), (5, press)]) == [.begin(.dictate), .lock, .finish])
     }
 
-    @Test func aShortcutWithControlIsNotScribe() {
-        #expect(signs(twice + [(3, .control), (3.1, letterWithControl), (3.3, letterWithControl), (5, press)])
-            == [.begin(.dictate), .lock, .change(.scribe), .change(.dictate), .finish])
-        // Scribe that was asked for stays on, whatever is typed.
-        #expect(signs(twice + [(3, .control), (4, letter), (5, .control), (5.1, letterWithControl)])
-            == [.begin(.dictate), .lock, .change(.scribe)])
+    @Test func withFreeHandsControlIsOnlyTyping() {
+        #expect(signs(twice + [(3, control), (3.1, letter), (3.2, .control(isDown: false)), (5, control), (5.1, pressWithControl)])
+            == [.begin(.dictate), .lock, .finish])
     }
 
     @Test func escapeAlwaysCancels() {
@@ -153,8 +224,17 @@ import Testing
         #expect(signs([(0, .end(.finish))]).isEmpty)
     }
 
+    // MARK: The last text once more
+
+    @Test func asksForTheLastTextOnlyWhileNobodyIsHeard() {
+        #expect(signs([(0, .again)]) == [.again])
+        #expect(signs([(0, press), (1, .again), (2, .release), (3, .again)]) == [.begin(.dictate), .finish, .again])
+        #expect(signs([(0, press), (0.1, .release), (0.2, .again)]) == [.begin(.dictate)])
+        #expect(signs(twice + [(3, .again)]) == [.begin(.dictate), .lock])
+    }
+
     @Test func nothingHappensWithoutTheKey() {
-        #expect(signs([(0, .control), (1, letter), (2, letterWithControl), (3, .release), (4, isUp), (5, isHeld)]).isEmpty)
+        #expect(signs([(0, control), (1, letter), (2, letter), (3, .release), (4, isUp), (5, isHeld)]).isEmpty)
     }
 
     @Test func knowsWhetherSomebodyIsHeard() {
