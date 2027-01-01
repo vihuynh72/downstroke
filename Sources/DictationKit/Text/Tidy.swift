@@ -18,8 +18,19 @@ public actor Tidy {
     /// Call it while somebody talks with all that they have said so far. What was corrected once is not asked again, so in the end only
     /// the last words are left to do.
     public func tidied(_ heard: String, for kind: PlaceKind, names: SoundAlikes, within limit: Duration? = nil) async -> String {
-        let end = limit.map { ContinuousClock.now + $0 }, text = names.corrected(heard)
+        let end = limit.map { ContinuousClock.now + $0 }
+        var text = ""
+        for part in Breaks.split(names.corrected(heard)) {
+            let tidy = kind == .shell || kind == .code ? part.text : await tidied(part.text, until: end)
+            text += text.last?.isNewline == true ? tidy.prefix(1).uppercased() + tidy.dropFirst() : tidy
+            // In a terminal a line that ends is sent, or hidden.
+            text += kind == .shell || kind == .promptInTerminal ? part.end.isEmpty ? "" : " " : part.end
+        }
         if kind == .shell || kind == .code { return Self.verbatim(text, in: kind, names: names) }
+        return kind == .mail ? Letter.laidOut(text) : text
+    }
+
+    private func tidied(_ text: String, until end: ContinuousClock.Instant?) async -> String {
         var tidy = ""
         for piece in SpokenCorrections.pieces(of: Stumbles.removed(from: text)) {
             guard piece.mayBeWrong else { tidy += piece.text; continue }
@@ -27,7 +38,7 @@ public actor Tidy {
             let space = String(piece.text.reversed().prefix(while: \.isWhitespace).reversed()), said = String(piece.text.dropLast(space.count))
             if let plain = PlainCorrections.carriedOut(said) { tidy += plain + space } else { tidy += await proofreader.corrected(said, until: end) + space }
         }
-        return kind == .mail ? Letter.laidOut(tidy) : tidy
+        return tidy
     }
 
     /// Without the capital letter and the full stop that a speech model puts around every sentence.

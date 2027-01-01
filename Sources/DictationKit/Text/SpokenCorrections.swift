@@ -22,7 +22,7 @@ enum SpokenCorrections {
             rest = rest[end...]
             if let last = pieces.last, !last.text.hasSuffix("\n"), corrects(piece, last.text) { pieces[pieces.count - 1] = (last.text + piece, true) } else {
                 // There is something before it and something behind it, and "There is no time, sorry." and "No, no, that is fine." are only asides.
-                let isOne = piece.matches(of: marker).contains { !words(piece[$0.range.upperBound...]).isEmpty && !words(piece[..<$0.range.lowerBound]).allSatisfy(between.contains) }
+                let isOne = piece.matches(of: marker).contains { !words(piece[$0.range.upperBound...]).allSatisfy(between.contains) && !words(piece[..<$0.range.lowerBound]).allSatisfy(between.contains) }
                 pieces.append((piece, isOne))
             }
         }

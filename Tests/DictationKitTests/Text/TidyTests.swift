@@ -9,11 +9,15 @@ import Testing
         ("I want to, I want to go home early.", "I want to go home early."), ("The the button does not work.", "The button does not work."), ("So the, the idea is that it learns.", "So the idea is that it learns."),
         ("I think we, I think the best way is to wait.", "I think the best way is to wait."), ("We need a, we need the other one.", "We need the other one."),
         ("I want to. I want to go home.", "I want to go home."), ("Yeah, it fe it feels like the old one.", "Yeah, it feels like the old one."),
+        ("Look at the, at the file, and find out why the bar, why the bar still says it.", "Look at the file, and find out why the bar still says it."), ("It is too small, so, so make it bigger.", "It is too small, so make it bigger."),
+        ("And now it, like, it always asks again.", "And now it always asks again."), ("Okay, that's, that's it. And, find out why.", "Okay, that's it. And find out why."),
+        ("I think it is, no, wait. I am sure that it is the bar.", "I am sure that it is the bar."),
     ]) func falseStartsGo(said: String, meant: String) { #expect(Stumbles.removed(from: said) == meant) }
 
     @Test(arguments: [
         "I know that that is not easy.", "I had had enough of it.", "Log in in the browser.", "If you see it, it means that it works.", "It was very, very good.", "Thank you, thank you for all of it.",
         "Do it again and again and again until it passes.", "New York, New York is a song.", "Call 12 34 12 34 if you can.", "I came, I saw, I conquered.", "You were right, I was right.", "No, no, that is fine.", "",
+        "If you click it, it opens.", "It was so, so good.", "That is what it is for. For example, you could call.", "You can come and, if you want, bring a friend.",
     ]) func whatIsMeantTwiceStays(text: String) { #expect(Stumbles.removed(from: text) == text) }
 
     @Test(arguments: [
@@ -60,6 +64,7 @@ import Testing
     @Test(arguments: [
         (PlaceKind.shell, "Git status.", "git status"), (.shell, "Clock resume.", "claude resume"), (.shell, "Cd ..", "cd .."), (.code, "Load the the page. Then ask clock.", "load the the page. Then ask Claude"),
         (.code, "Notion is down.", "Notion is down"), (.code, "I know.", "I know"), (.code, "URL of the page.", "URL of the page"),
+        (.chat, "First this, new line, then that. New paragraph. Bye.", "First this,\nThen that.\n\nBye."), (.promptInTerminal, "Fix it. New line. Test it.", "Fix it. Test it."), (.text, "It adds a new line, always.", "It adds a new line, always."),
         (.promptInTerminal, "Ask clock to, ask clock to fix it at three, no, four.", "Ask Claude to fix it at four."), (.chat, "", ""),
         (.mail, "Hi Sam, could you send it on Monday, no, Tuesday? Thanks, Kim.", "Hi Sam,\n\nCould you send it on Tuesday?\n\nThanks,\nKim"),
     ]) func thePlaceDecides(kind: PlaceKind, heard: String, written: String) async { #expect(await Tidy().tidied(heard, for: kind, names: names) == written) }

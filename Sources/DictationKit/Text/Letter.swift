@@ -3,13 +3,16 @@ import Foundation
 /// Gives a mail its lines: the greeting and the closing for themselves, if somebody has said them, and paragraphs.
 enum Letter {
     static func laidOut(_ text: String) -> String {
-        var words = text.split(whereSeparator: \.isWhitespace).map(String.init)
-        let greeted = words.prefix(greeting(of: words)), hello = greeted.joined(separator: " ")
-        words.removeFirst(greeted.count)
-        let (count, bye) = closing(of: words, to: greeted.map(plain))
-        var lines = paragraphs(of: words.dropLast(count))
+        // A line that somebody has ended themselves stands between the words.
+        let all = text.replacing("\n", with: " \n ").split(separator: " ").map(String.init), places = all.indices.filter { all[$0] != "\n" }, words = places.map { all[$0] }
+        let greeted = words.prefix(greeting(of: words)), (count, bye) = closing(of: Array(words.dropFirst(greeted.count)), to: greeted.map(plain))
+        let start = greeted.isEmpty ? 0 : places[greeted.count - 1] + 1, end = count == 0 ? all.count : places[places.count - count]
+        let body = all[start..<end].drop { $0 == "\n" }.reversed().drop { $0 == "\n" }.reversed()
+        // Whoever says where the lines end gets no other ones.
+        var lines = body.contains("\n") ? [body.joined(separator: " ").replacing(#/ ?\n ?/#, with: "\n")] : paragraphs(of: Array(body))
         if let first = lines.first { lines[0] = first.prefix(1).uppercased() + first.dropFirst() }
-        return ([hello.isEmpty ? "" : hello.hasSuffix("!") ? hello : hello.trimmingCharacters(in: .punctuationCharacters) + ","] + lines + [bye]).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        let hello = greeted.map { $0.hasSuffix(",") ? String($0.dropLast()) : $0 }.joined(separator: " ")
+        return ([hello.isEmpty || hello.hasSuffix("!") ? hello : hello.trimmingCharacters(in: .punctuationCharacters) + ","] + lines + [bye]).filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     private static func plain(_ word: String) -> String { word.lowercased().filter(\.isLetter) }
@@ -21,6 +24,9 @@ enum Letter {
         var count = words.first.map { ["hi", "hello", "hey", "dear"].contains(plain($0)) } == true ? 1
             : words.count > 1 && plain(words[0]) == "good" && ["morning", "afternoon", "evening"].contains(plain(words[1])) ? 2 : 0
         guard count > 0 else { return 0 }
+        // "Hi, Professor Lee."
+        let named = words.dropFirst(count).prefix(4).prefix(while: isLarge), name = named.firstIndex(where: isEnd).map { $0 - count + 1 } ?? 0
+        if isEnd(words[count - 1]), name > 0 { return count + name }
         let shortest = count
         while count < words.count, !isEnd(words[count - 1]), isLarge(words[count]) || ["everyone", "everybody", "all", "team", "there", "both", "folks", "and", "or"].contains(plain(words[count])) { count += 1 }
         while ["and", "or"].contains(words[count - 1]) { count -= 1 }
@@ -52,7 +58,7 @@ enum Letter {
                                         "take care", "have a great day", "have a nice day", "have a good day", "have a nice weekend", "have a great weekend"]
 
     /// A new one where something else begins, or once one has grown long. A short mail stays in one piece.
-    private static func paragraphs(of words: ArraySlice<String>) -> [String] {
+    private static func paragraphs(of words: [String]) -> [String] {
         let sentences = words.reduce(into: [[String]]()) { all, word in
             if let before = all.last?.last, !".?!".contains(before.last!) || word.first!.isLowercase { all[all.count - 1].append(word) } else { all.append([word]) }
         }
