@@ -36,10 +36,8 @@ final class Dictating {
             takesEscape: { watch?.takesEscape = $0 },
             rewrite: { text, place in try await desk.replace(with: text, sincePress: sincePress(), at: place) },
             warmUp: { mode in if mode == .scribe { scribe.warmUp() } else { Task { await tidy.getReady() } } },
-            scribe: { said, place in
-                let last = await desk.lastText(sincePress: sincePress())
-                return try await scribe.run(ScribeJob(said, at: place, last: last.map { $0.age < .seconds(300) ? $0.text : "" } ?? ""))
-            }))
+            look: { place in await ScribeJob(at: place) },
+            scribe: { said, job in try await scribe.run(said, with: job, last: await desk.lastText(sincePress: sincePress())) }))
         let keys = KeyWatch { sign in DispatchQueue.main.async { session.take(sign) } }
         (watch, self.watch, self.session, self.bar) = (keys, keys, session, bar)
         session.end = keys.end

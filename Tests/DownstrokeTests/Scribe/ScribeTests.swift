@@ -44,6 +44,29 @@ final class PretendClaude: DriverSource, Driver {
         await #expect(throws: DriverError.failed("Claude took too long. Try again.")) { try await scribe.run(ScribeJob(said: "say hello")) }
     }
 
+    /// Says a few things one after the other, and gives back what Claude was told besides what was said.
+    private func ask(_ scribe: Scribe, _ claude: PretendClaude, _ said: String, last: (String, Duration)? = nil) async throws -> (last: Bool, answered: String?) {
+        _ = try await scribe.run(said, with: ScribeJob(said: "", open: "a page"), last: last)
+        let message = claude.asked.withLock { $0.last! }
+        #expect(message.contains("\na page\n") && message.contains("\n\(said)\n"))
+        return (message.contains("<last "), message.firstMatch(of: #/<answered \w+>\n((?:.|\n)*)\n<\/answered/#).map { String($0.1) })
+    }
+
+    /// "Simpler" is about the answer. But once the person has written something, it is about that.
+    @Test func anAnswerIsRememberedUntilSomethingIsWritten() async throws {
+        let claude = PretendClaude("answer\nThe same again."), scribe = Scribe(claude: claude)
+        #expect(try await ask(scribe, claude, "what is idempotent", last: ("a mail", .seconds(20))) == (true, nil))
+        #expect(try await ask(scribe, claude, "simpler", last: ("a mail", .seconds(20))) == (true, "They: what is idempotent\nYou: The same again."))
+        #expect(try await ask(scribe, claude, "shorter", last: ("a new mail", .zero)) == (true, nil))
+        #expect(try await ask(scribe, claude, "shorter", last: ("an old mail", .seconds(301))) == (false, "They: shorter\nYou: The same again."))
+    }
+
+    @Test func aTextEndsTheTalkAboutAnAnswer() async throws {
+        let claude = PretendClaude("write\nhello"), scribe = Scribe(claude: claude)
+        _ = try await ask(scribe, claude, "say hello")
+        #expect(try await ask(scribe, claude, "shorter").answered == nil)
+    }
+
     /// The bar says so. It must not say "Try again", because then the text would stand there twice.
     @Test(arguments: [
         (DriverError.limit("Your Claude plan is used up until Wed 3:00 AM."), "your Claude plan is used up"),
@@ -99,6 +122,7 @@ final class PretendClaude: DriverSource, Driver {
         (ScribeJob(said: "shorter", selection: "a"), .replace), (ScribeJob(said: "shorter", last: "a"), .replace),
         (ScribeJob(said: "now tell Ann the same", last: "a"), .write), (ScribeJob(said: "reply that it's fine"), .write),
         (ScribeJob(said: "what does this mean", selection: "a"), nil), (ScribeJob(said: "are you sure", kind: "mail"), nil),
+        (ScribeJob(said: "simpler", last: "a", answered: ("b", "c")), nil), (ScribeJob(said: "tell Ann", last: "a", answered: ("b", "c")), .write),
         (ScribeJob(said: "tell him yes", selection: "a"), nil), (ScribeJob(said: "reply to this"), nil), (ScribeJob(said: "shorter", kind: "code", selection: "a"), nil), (ScribeJob(said: "…"), nil),
     ] as [(ScribeJob, ScribeAnswer.Kind?)]) func knowsWhatItCanDo(job: ScribeJob, kind: ScribeAnswer.Kind?) {
         #expect(SmallScribe.kind(of: job) == kind)

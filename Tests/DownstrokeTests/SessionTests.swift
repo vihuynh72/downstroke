@@ -41,7 +41,7 @@ private actor Reader: Hearing {
     private lazy var archive = Archive(folder: folder)
     /// Where the cursor is, what Scribe makes of an order, and what has taken the place of the text before it.
     private var place = Place(app: "Notes", bundle: "com.apple.Notes", window: "Ideas"), rewritten: [String] = []
-    private var scribe: (String) async throws -> ScribeAnswer = { ScribeAnswer(kind: .write, text: $0) }
+    private var scribe: (String) async throws -> ScribeAnswer = { ScribeAnswer(kind: .write, text: $0) }, seen: [String] = []
     private var takesEscape = false, stands: [String] = []
 
     deinit { try? FileManager.default.removeItem(at: folder) }
@@ -69,7 +69,11 @@ private actor Reader: Hearing {
             written: { self.stands.append($0) },
             takesEscape: { self.takesEscape = $0 },
             rewrite: { text, _ in self.rewritten.append(text) },
-            scribe: { said, _ in try await self.scribe(said) }))
+            look: { _ in ScribeJob(said: "", open: self.place.window) },
+            scribe: { said, job in
+                self.seen.append(job.open)
+                return try await self.scribe(said)
+            }))
         session.shortcut = .zero
         session.end = { [weak session] sign in
             self.ended.append(sign)
@@ -321,6 +325,19 @@ private actor Reader: Hearing {
         await ask(session)
         #expect(written == ["running late, sorry"] && shown.last == .hidden)
         #expect(await archive.recent(1).map { "\($0.heard) > \($0.text) \($0.isScribe)" } == ["tell Sam I'm late > running late, sorry true"])
+    }
+
+    /// By the time the text before it is written, the person can be somewhere else.
+    @Test func scribeSeesTheWindowInWhichThePersonTalked() async {
+        let session = session(["one", "two"])
+        write = { if $0 == "one" { try await Task.sleep(for: .milliseconds(200)) } }
+        await hold(session)
+        session.take(.finish)
+        await hold(session, for: .scribe)
+        session.take(.finish)
+        try? await Task.sleep(for: .milliseconds(50))
+        place.window = "My bank"
+        #expect(await soon { written == ["one", "two"] } && seen == ["Ideas"])
     }
 
     /// The desk knows whether that is what was selected or the last text.

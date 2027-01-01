@@ -39,12 +39,13 @@ enum SmallScribe {
         return isOrder && words(text).starts(with: order)
     }
 
-    /// Nil for a question that they have themselves, and for "reply to this", where it would have to make something up.
+    /// Nil for a question that they have themselves, also when it goes on with the last one, and for "reply to this", where it would have
+    /// to make something up.
     static func kind(of job: ScribeJob) -> ScribeAnswer.Kind? {
         let words = words(job.said)
         let asks: Set = ["what", "who", "whose", "when", "where", "why", "how", "which", "is", "am", "was", "does"]
         let asksThem: Set = ["are", "were", "do", "did", "have", "can", "could", "will", "would", "should"]
-        guard let first = words.first, !asks.contains(first), !["code", "shell"].contains(where: job.kind.contains) else { return nil }
+        guard let first = words.first, !asks.contains(first), job.answered == nil || orders.contains(first), !["code", "shell"].contains(where: job.kind.contains) else { return nil }
         // In a chat, "are you coming" is meant for the other person.
         if asksThem.contains(first) { return job.kind.contains("chat") && words.dropFirst().first == "you" ? .write : nil }
         // "Tell him yes" may be about a message that is selected, and that one must not be changed.

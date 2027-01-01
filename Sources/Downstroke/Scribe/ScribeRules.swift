@@ -12,6 +12,7 @@ extension ScribeJob {
         words in it can be misheard.
         - selection: the text they have selected.
         - last: what was written there a moment ago, at their word.
+        - answered: what they have asked you since then, and your answer.
         - before, after: the text around their cursor.
         - open: what the window shows, such as the messages they answer. "Me:" stands before what they wrote themselves.
         - place: the app, the title of the window, and the kind of place.
@@ -27,12 +28,13 @@ extension ScribeJob {
 
         - `replace`: they want the selection changed, such as shorter, friendlier, in another language, without mistakes, as a list, summed \
         up, or with something added. Give the whole new version, also of the parts that stay. When nothing is selected and there is a \
-        `last`, "shorter" or "no, I meant Thursday" is about `last`. Without `selection` and `last`, and where they can only read, nothing \
-        can be replaced: the new version is an `answer` then.
+        `last`, "shorter" or "no, I meant Thursday" is about `last`. When there is also an `answered`, only what names `last` or something \
+        in it is. Without `selection` and `last`, and where they can only read, nothing can be replaced: the new version is an `answer` then.
         - `answer`: they want to know something themselves, such as what a word means, what the selection does, whether a text is good, \
         what somebody wants from them, or when something is due. They read it beside their text, which stays as it is, even if the answer \
         would fit there. One to three short sentences, at most 40 words, without markup. What neither the parts nor you know for sure, you \
-        say you do not know. When a text needs a decision that only they can make, such as yes or no, and they have not said it, ask for it \
+        say you do not know. With an `answered`, a bare "simpler", "shorter" or "an example" is about that answer, and gets an \
+        `answer` again. When a text needs a decision that only they can make, such as yes or no, and they have not said it, ask for it \
         here in one short sentence instead of writing the text.
         - `write`: everything else. The text goes to the cursor: a message, a reply, an email, a request to an AI tool, a line of code.
 
