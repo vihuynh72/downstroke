@@ -36,8 +36,6 @@ final class PanelModel {
     /// How many pages further the opened text has to go.
     private(set) var pages = 0
 
-    /// What the key for talking is called right now. While Willow Voice runs, Fn belongs to it.
-    @ObservationIgnored var talkKey = { NSRunningApplication.runningApplications(withBundleIdentifier: "com.seewillow.WillowMac").isEmpty ? "fn" : "right ⌥" }
     /// Where the rows are, from the upper left corner of the panel.
     @ObservationIgnored var places: [UUID: CGRect] = [:]
 

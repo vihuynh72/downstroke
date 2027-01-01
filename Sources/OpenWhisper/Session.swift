@@ -15,8 +15,17 @@ final class Session {
         var place: () async -> Place
         /// What the person meant to write there.
         var tidied: (String, Place) async -> String = { text, _ in text }
-        /// Writes it there. It throws one line for the person when that did not work.
-        var write: (String, Place) async throws -> Void
+        /// The same so that it fits between what stands around the cursor.
+        var fitted: (String, Place) -> String = { text, _ in text }
+        /// Writes it there, instead of what is selected or behind it. It throws one line for the person when that did not work.
+        var write: (String, Place, _ isBehindSelection: Bool) async throws -> Void
+        /// Whether Escape is ours and not for the app in front.
+        var takesEscape: (Bool) -> Void = { _ in }
+        /// Puts a new version where the last text stands.
+        var rewrite: (String, Place) async throws -> Void = { _, _ in }
+        /// Gets Scribe ready, and lets it make a text of what was asked for.
+        var warmUp: () -> Void = {}
+        var scribe: (String, Place) async throws -> ScribeAnswer = { said, _ in ScribeAnswer(kind: .write, text: said) }
     }
 
     /// What somebody is saying right now.
@@ -43,28 +52,40 @@ final class Session {
     private var talk: Talk?
     /// The texts that are still on their way, one after the other.
     private var work: Task<Void, Never>?
-    /// Those that somebody still wants to have written.
-    private var wanted: Set<UUID> = []
-    private var notice: Task<Void, Never>?
+    /// Those that somebody still wants to have, and whether Scribe makes them.
+    private var wanted: [UUID: Mode] = [:]
+    /// Scribe at work.
+    private var scribing: Task<ScribeAnswer, Error>?
+    /// What the bar says to the person, and what takes it away after a while.
+    private var said: BarModel.State?, saying: Task<Void, Never>?
 
     init(parts: Parts) { self.parts = parts }
 
     func take(_ sign: KeySign) {
         switch sign {
         case .begin(let mode): begin(mode)
-        case .change(let mode): talk?.mode = mode
+        case .change(let mode):
+            talk?.mode = mode
+            if mode == .scribe { parts.warmUp() }
         case .lock: talk?.isHandsFree = true
         case .finish: finish()
         case .cancel: cancel()
-        case .again: break
+        case .again: again()
         }
+        show()
+    }
+
+    /// A click on the bar: whoever talks is done, and whoever reads has read it.
+    func click() {
+        if talk != nil { return end(.finish) }
+        beSilent()
         show()
     }
 
     private func begin(_ mode: Mode) {
         // Nobody reads on while they talk.
-        notice?.cancel()
-        notice = nil
+        beSilent()
+        if mode == .scribe { parts.warmUp() }
         parts.hush.begin()
         let listener = parts.listener
         talk = Talk(mode: mode, opening: Task {
@@ -88,22 +109,26 @@ final class Session {
     private func finish() {
         guard let talk else { return }
         self.talk = nil
-        wanted.insert(talk.id)
+        wanted[talk.id] = talk.mode
         // The person can turn to another window while the last words are read.
         let place = Task { await parts.place() }, earlier = work
         work = Task {
             let heard = await hear(talk)
             await earlier?.value
             await write(heard, of: talk, at: place.value)
-            wanted.remove(talk.id)
+            wanted[talk.id] = nil
             show()
         }
     }
 
-    /// Throws away what is being said, or else stops the texts that are still on their way. A longer one goes into the history all
-    /// the same, for Escape can be a slip too.
+    /// Throws away what is being said, or else stops the texts that are still on their way and takes an answer away. A longer one goes
+    /// into the history all the same, for Escape can be a slip too.
     private func cancel() {
-        guard let talk else { return wanted = [] }
+        guard let talk else {
+            wanted = [:]
+            scribing?.cancel()
+            return beSilent()
+        }
         self.talk = nil
         Task {
             if Date.now.timeIntervalSince(talk.start) > shortest { return await write(hear(talk), of: talk, at: parts.place()) }
@@ -111,6 +136,16 @@ final class Session {
             guard self.talk == nil else { return }
             await parts.listener.drop()
             parts.hush.end()
+        }
+    }
+
+    /// Writes the last text once more.
+    private func again() {
+        guard talk == nil, wanted.isEmpty else { return }
+        Task {
+            guard let last = await parts.archive.recent(1).first?.text, !last.isEmpty else { return }
+            let place = await parts.place()
+            do { try await parts.write(parts.fitted(last, place), place, false) } catch { tell(error.localizedDescription, sign: "doc.on.clipboard") }
         }
     }
 
@@ -128,34 +163,89 @@ final class Session {
         // First of all it is kept, whatever comes after.
         do {
             try await parts.archive.keep(Dictation(id: talk.id, date: talk.start, seconds: heard.seconds, heard: heard.text, text: heard.text,
-                                                   app: place.app, bundle: place.bundle, window: place.window), sound: heard.sound)
+                                                   app: place.app, bundle: place.bundle, window: place.window, isScribe: talk.mode == .scribe),
+                                         sound: heard.sound)
         } catch {
             tell("Your text could not be saved: \(error.localizedDescription)", sign: "externaldrive.badge.xmark")
         }
         defer { onText() }
-        guard !heard.text.isEmpty else { return }
-        // By now the text before this one has arrived, and this one has to fit behind it.
-        let text = await parts.tidied(heard.text, parts.place())
-        if text != heard.text { try? await parts.archive.change(talk.id, text: text) }
-        guard wanted.contains(talk.id) else { return }
-        do { try await parts.write(text, place) } catch { tell(error.localizedDescription, sign: "doc.on.clipboard") }
+        // What was thrown away stays as it was said.
+        guard !heard.text.isEmpty, wanted[talk.id] != nil else { return }
+        do {
+            talk.mode == .scribe ? try await scribe(heard.text, of: talk, at: place) : try await dictate(heard.text, of: talk, at: place)
+        } catch is CancellationError {
+        } catch { tell(error.localizedDescription, sign: "doc.on.clipboard") }
     }
 
-    /// One line in the bar for a few seconds. Whoever talks meanwhile sees that they are heard.
-    private func tell(_ line: String, sign: String) {
-        notice?.cancel()
-        parts.show(.notice(line, sign: sign))
-        notice = Task {
-            try? await Task.sleep(for: patience)
+    private func dictate(_ said: String, of talk: Talk, at place: Place) async throws {
+        let text = await parts.tidied(said, place)
+        if text != said { try? await parts.archive.change(talk.id, text: text) }
+        guard wanted[talk.id] != nil else { return }
+        // By now the text before this one has arrived, and this one has to fit behind it.
+        try await parts.write(parts.fitted(text, parts.place()), place, false)
+    }
+
+    private func scribe(_ said: String, of talk: Talk, at place: Place) async throws {
+        let work = Task { try await parts.scribe(said, place) }
+        scribing = work
+        defer { scribing = nil }
+        let answer = try await work.value
+        try? await parts.archive.change(talk.id, text: answer.text)
+        guard wanted[talk.id] != nil else { return }
+        switch answer.kind {
+        case .answer: tell(.answer(answer.text), for: .seconds(4) + .milliseconds(400) * answer.text.split(separator: " ").count)
+        case .replace where !place.hasSelection: try await parts.rewrite(answer.text, place)
+        case .write:
+            // Something new does not take the place of what the person has selected.
+            let here = await parts.place()
+            try await parts.write(parts.fitted(answer.text, here.behindSelection), place, here.hasSelection)
+        case .replace: try await parts.write(answer.text, place, false)
+        }
+        if let trouble = answer.trouble { tell(trouble, sign: "exclamationmark") }
+    }
+
+    private func tell(_ line: String, sign: String) { tell(.notice(line, sign: sign), for: patience) }
+
+    /// Says something in the bar for a while. Whoever talks meanwhile sees that they are heard.
+    private func tell(_ state: BarModel.State, for time: Duration) {
+        saying?.cancel()
+        said = state
+        parts.show(state)
+        parts.takesEscape(needsEscape)
+        saying = Task {
+            try? await Task.sleep(for: time)
             guard !Task.isCancelled else { return }
-            notice = nil
+            beSilent()
             show()
         }
     }
 
+    /// Escape is for the one who talks, waits for a text or reads an answer.
+    private var needsEscape: Bool {
+        if case .answer = said { true } else { talk != nil || !wanted.isEmpty }
+    }
+
+    private func beSilent() {
+        saying?.cancel()
+        said = nil
+    }
+
     private func show() {
+        parts.takesEscape(needsEscape)
         if let talk { return parts.show(.listening(isScribe: talk.mode == .scribe, since: talk.isHandsFree ? talk.start : nil)) }
-        guard notice == nil else { return }
-        parts.show(wanted.isEmpty ? .hidden : .working(isScribe: false))
+        guard said == nil else { return }
+        parts.show(wanted.isEmpty ? .hidden : .working(isScribe: wanted.values.contains(.scribe)))
+    }
+}
+
+private extension Place {
+    var hasSelection: Bool { if case .text(_, let selection, _) = field { !selection.isEmpty } else { false } }
+
+    /// As if the cursor stood behind what is selected.
+    var behindSelection: Place {
+        guard case .text(let before, let selection, let after) = field, !selection.isEmpty else { return self }
+        var place = self
+        place.field = .text(before: (before ?? "") + selection, selection: "", after: after)
+        return place
     }
 }

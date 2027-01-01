@@ -13,6 +13,7 @@ enum Ink {
     static let words = font("Geist", 13), number = font("Geist Mono", 12)
     /// For what is read, and for what is looked for.
     static let text = font("Geist", 14, .regular), find = font("Geist", 16, .regular)
+    static let answer = font("Geist", 15, .regular)
 
     private static func font(_ family: String, _ size: CGFloat, _ weight: NSFont.Weight = .medium) -> Font {
         let wanted = NSFontDescriptor(fontAttributes: [.family: family, .traits: [NSFontDescriptor.TraitKey.weight: weight]])

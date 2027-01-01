@@ -39,6 +39,10 @@ private actor Reader: Hearing {
     /// What happens when a text is written.
     private var write: (String) async throws -> Void = { _ in }
     private lazy var archive = Archive(folder: folder)
+    /// Where the cursor is, what Scribe makes of an order, and what has taken the place of the text before it.
+    private var place = Place(app: "Notes", bundle: "com.apple.Notes", window: "Ideas"), rewritten: [String] = []
+    private var scribe: (String) async throws -> ScribeAnswer = { ScribeAnswer(kind: .write, text: $0) }
+    private var takesEscape = false
 
     deinit { try? FileManager.default.removeItem(at: folder) }
 
@@ -51,16 +55,20 @@ private actor Reader: Hearing {
             rooms.withLock { $0.append(room) }
             return room
         }
-        let hush = Hush(speakers: .init(current: { 1 }, isMuted: { _ in self.muted }, mute: { self.muted = $1 }),
+        let hush = Hush(speakers: .init(current: { 1 }, isMuted: { _ in self.muted }, mute: { self.muted = $1 }, tell: { _ in }),
                         defaults: UserDefaults(suiteName: "session-\(UUID())")!)
         let session = Session(parts: .init(
             listener: Listener(parts: hearing), archive: archive, hush: hush, show: { self.shown.append($0) },
-            place: { Place(app: "Notes", bundle: "com.apple.Notes", window: "Ideas") },
+            place: { self.place },
             tidied: { text, _ in tidied(text) },
-            write: { text, _ in
-                self.written.append(text)
+            fitted: { text, place in if case .text("so", _, _) = place.field { " " + text } else { text } },
+            write: { text, _, isBehindSelection in
+                self.written.append(text + (isBehindSelection ? " (behind)" : ""))
                 try await self.write(text)
-            }))
+            },
+            takesEscape: { self.takesEscape = $0 },
+            rewrite: { text, _ in self.rewritten.append(text) },
+            scribe: { said, _ in try await self.scribe(said) }))
         session.end = { [weak session] sign in
             self.ended.append(sign)
             session?.take(sign)
@@ -77,9 +85,9 @@ private actor Reader: Hearing {
     }
 
     /// Holds the key until the microphone is open.
-    private func hold(_ session: Session) async {
+    private func hold(_ session: Session, for mode: Mode = .dictate) async {
         let before = rooms.withLock { $0.count }
-        session.take(.begin(.dictate))
+        session.take(.begin(mode))
         _ = await soon { rooms.withLock { $0.count } > before }
         try? await Task.sleep(for: .milliseconds(20))
     }
@@ -211,5 +219,112 @@ private actor Reader: Hearing {
         session.take(.change(.scribe))
         if case .listening(true, .some) = shown.last {} else { Issue.record("No pencil in the bar") }
         session.take(.cancel)
+    }
+
+    @Test func theLastTextComesOnceMore() async {
+        let session = session(["hello"])
+        session.take(.again)
+        await hold(session)
+        session.take(.finish)
+        #expect(await soon { shown.last == .hidden })
+        session.take(.again)
+        #expect(await soon { written == ["hello", "hello"] })
+        #expect(await archive.recent(9).count == 1)
+    }
+
+    @Test func itFitsWhereItIsWrittenAndIsKeptWithoutThat() async {
+        place.field = .text(before: "so", selection: "", after: "")
+        let session = session(["hello"])
+        await hold(session)
+        session.take(.finish)
+        #expect(await soon { shown.last == .hidden })
+        #expect(written == [" hello"])
+        #expect(await archive.recent(1).map(\.text) == ["hello"])
+    }
+
+    @Test func escapeIsOursOnlyWhileThereIsSomethingToStop() async {
+        let session = session(["what is a monad"])
+        scribe = { _ in ScribeAnswer(kind: .answer, text: "A way to chain steps.") }
+        #expect(!takesEscape)
+        await hold(session, for: .scribe)
+        #expect(takesEscape)
+        session.take(.finish)
+        #expect(await soon { if case .answer = shown.last { true } else { false } } && takesEscape)
+        session.take(.cancel)
+        #expect(shown.last == .hidden && !takesEscape)
+    }
+
+    // MARK: Scribe
+
+    /// Says something to Scribe and waits until the bar is gone or shows an answer.
+    private func ask(_ session: Session) async {
+        await hold(session, for: .scribe)
+        session.take(.finish)
+        #expect(shown.last == .working(isScribe: true))
+        _ = await soon { shown.last != .working(isScribe: true) }
+    }
+
+    @Test func whatScribeMakesOfAnOrderStandsAtTheCursor() async {
+        let session = session(["tell Sam I'm late"])
+        scribe = { _ in ScribeAnswer(kind: .write, text: "running late, sorry") }
+        await ask(session)
+        #expect(written == ["running late, sorry"] && shown.last == .hidden)
+        #expect(await archive.recent(1).map { "\($0.heard) > \($0.text) \($0.isScribe)" } == ["tell Sam I'm late > running late, sorry true"])
+    }
+
+    @Test func aNewVersionTakesThePlaceOfWhatIsSelectedOrWasWrittenLast() async {
+        let session = session(["shorter", "shorter"])
+        scribe = { _ in ScribeAnswer(kind: .replace, text: "brief") }
+        place.field = .text(before: "", selection: "a long text", after: "")
+        await ask(session)
+        #expect(written == ["brief"] && rewritten.isEmpty)
+        place.field = .text(before: "brief", selection: "", after: "")
+        await ask(session)
+        #expect(written == ["brief"] && rewritten == ["brief"])
+    }
+
+    @Test func somethingNewLeavesTheSelectionAlone() async {
+        let session = session(["write a reply to this"])
+        scribe = { _ in ScribeAnswer(kind: .write, text: "sure") }
+        place.field = .text(before: "", selection: "so", after: "")
+        await ask(session)
+        #expect(written == [" sure (behind)"])
+    }
+
+    @Test func anAnswerStaysInTheBarUntilAClick() async {
+        let session = session(["what is a monad"])
+        scribe = { _ in ScribeAnswer(kind: .answer, text: "A way to chain steps.") }
+        await ask(session)
+        #expect(shown.last == .answer("A way to chain steps.") && written.isEmpty)
+        session.click()
+        #expect(shown.last == .hidden)
+        #expect(await archive.recent(1).map(\.text) == ["A way to chain steps."])
+    }
+
+    @Test func escapeStopsScribeAndKeepsWhatWasSaid() async {
+        let session = session(["write a novel"])
+        scribe = { _ in
+            try await Task.sleep(for: .seconds(20))
+            return ScribeAnswer(kind: .write, text: "Chapter one")
+        }
+        await hold(session, for: .scribe)
+        session.take(.finish)
+        #expect(await soon { await archive.recent(9).count == 1 })
+        session.take(.cancel)
+        #expect(await soon { shown.last == .hidden })
+        #expect(await archive.recent(1).map(\.text) == ["write a novel"] && written.isEmpty)
+    }
+
+    @Test func theBarSaysWhenTheSmallModelHadToWrite() async {
+        let session = session(["hello"])
+        session.patience = .milliseconds(50)
+        scribe = { _ in
+            var answer = ScribeAnswer(kind: .write, text: "hello")
+            answer.trouble = "No internet, so the small model wrote this"
+            return answer
+        }
+        await ask(session)
+        #expect(await soon { shown.last == .hidden })
+        #expect(written == ["hello"] && shown.contains(.notice("No internet, so the small model wrote this", sign: "exclamationmark")))
     }
 }

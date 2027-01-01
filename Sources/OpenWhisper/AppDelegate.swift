@@ -24,7 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    func applicationWillTerminate(_ notification: Notification) { panel.model.finish() }
+    func applicationWillTerminate(_ notification: Notification) {
+        panel.model.finish()
+        ClaudeProcess.endAll()
+    }
 
     /// A word being written, without letters: three strokes on a line, and the cursor behind them.
     static let icon = {
