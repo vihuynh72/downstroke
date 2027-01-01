@@ -1,0 +1,249 @@
+import AppKit
+import Carbon.HIToolbox
+import Testing
+@testable import DictationKit
+
+/// Writes into a pretend app, on a clipboard of its own. No event reaches the Mac.
+@Suite(.serialized, .timeLimit(.minutes(1))) final class DeskTests {
+    /// One field that does what the keys say, as far as it is told to.
+    private final class App {
+        var place = Place(app: "Chat", bundle: "com.example.chat", field: .text(before: "", selection: "", after: "")), reach = Reach.everything
+        var takesPastes = true, takesLetters = true
+        /// What the field becomes at the second look, and after some letters.
+        var second: Place.Field?, later: Place.Field?
+        private(set) var events: [CGEvent] = [], text = "", looks = 0
+        /// What lay on the clipboard with the last paste, and while letters came.
+        private(set) var marks: [NSPasteboard.PasteboardType] = [], left: String?
+        let board = NSPasteboard.withUniqueName()
+
+        func look() -> Spot {
+            looks += 1
+            if looks == 2, let second { place.field = second }
+            return Spot(place: place, reach: reach, field: DeskTests.element(1))
+        }
+
+        func take(_ event: CGEvent) {
+            events.append(event)
+            guard event.type == .keyDown else { return }
+            var units = [UInt16](repeating: 0, count: 40), count = 0
+            event.keyboardGetUnicodeString(maxStringLength: 40, actualStringLength: &count, unicodeString: &units)
+            let key = Int(event.getIntegerValueField(.keyboardEventKeycode)), isPaste = key == kVK_ANSI_V && event.flags.contains(.maskCommand)
+            // macOS gets a promised text on the main thread.
+            let new = isPaste ? takesPastes ? DispatchQueue.main.sync { board.string(forType: .string) } ?? "" : ""
+                : !takesLetters ? "" : key == 0 ? String(decoding: units.prefix(count), as: UTF16.self) : "\n"
+            if isPaste { marks = board.types ?? [] } else if key == 0 { left = board.string(forType: .string) }
+            text += new
+            if case .text(let before?, _, let after) = place.field, !new.isEmpty { place.field = .text(before: before + new, selection: "", after: after) }
+            if let later, text.count > 100 { place.field = later }
+        }
+    }
+
+    private let app = App()
+    /// Stands for any window or field.
+    private static func element(_ number: pid_t) -> Place.Element { Place.Element(node: AXUIElementCreateApplication(number)) }
+
+    private func desk(isPlain: Bool = true) -> Desk {
+        Desk(look: app.look, read: { [app] _ in app.text }, keyboard: { Keyboard(v: 9, j: 38, isPlain: isPlain) }, post: app.take, board: app.board, patience: 0.05)
+    }
+
+    init() {
+        app.place.home = Self.element(2)
+        copy("my own")
+    }
+    deinit { app.board.releaseGlobally() }
+
+    private func copy(_ text: String, _ mark: String? = nil) {
+        app.board.clearContents()
+        app.board.setString(text, forType: .string)
+        app.board.setData(Data([1, 2]), forType: .init("com.example.private"))
+        if let mark { app.board.setData(Data(), forType: .init(mark)) }
+    }
+
+    private var copied: String? { app.board.string(forType: .string) }
+    private func aMoment() async throws { try await Task.sleep(for: .milliseconds(150)) }
+    /// A busy machine may need longer.
+    private func comesBack() async throws -> Bool {
+        for _ in 0..<100 where copied != "my own" { try await Task.sleep(for: .milliseconds(50)) }
+        return copied == "my own"
+    }
+
+    // MARK: Pasting
+
+    @Test func pastesAndGivesTheClipboardBack() async throws {
+        try await desk().insert("Hello.")
+        #expect(app.text == "Hello." && app.marks.contains(.init("org.nspasteboard.TransientType")))
+        #expect(app.events.map(\.type) == [.flagsChanged, .keyDown, .keyUp, .flagsChanged] && app.events.last?.flags.contains(.maskCommand) == false)
+        #expect(app.events.allSatisfy { $0.getIntegerValueField(.eventSourceUserData) == HandsMark.value })
+        #expect(try await comesBack() && app.board.data(forType: .init("com.example.private")) == Data([1, 2]))
+    }
+
+    @Test func twoTextsInARowDoNotKeepEachOther() async throws {
+        let desk = desk()
+        try await desk.insert("One.")
+        try await desk.insert(" Two.")
+        #expect(app.text == "One. Two.")
+        #expect(try await comesBack())
+    }
+
+    @MainActor @Test func eachTextStaysThereForItsOwnTime() {
+        let clipboard = Clipboard(app.board)
+        #expect(clipboard.keep())
+        let one = clipboard.lend("One."), two = clipboard.lend("Two.")
+        clipboard.giveBack(one)
+        #expect(copied == "Two.")
+        // Some programs write the same text again, without anybody having copied something.
+        copy("Two.")
+        clipboard.giveBack(two)
+        #expect(copied == "my own")
+    }
+
+    @Test func whatIsCopiedMeanwhileStays() async throws {
+        let desk = desk()
+        try await desk.insert("One.")
+        copy("newer")
+        try await aMoment()
+        #expect(copied == "newer")
+        try await desk.insert("Two.")
+        copy("newest")
+        try await desk.insert("Three.")
+        try await aMoment()
+        #expect(copied == "newest" && app.text == "One.Two.Three.")
+    }
+
+    /// A paste that comes too late would put it there twice, so the clipboard is empty while it types.
+    @Test func typesWhereAFieldTakesNoPaste() async throws {
+        (app.takesPastes, app.place.field) = (false, .text(before: "So ", selection: "", after: ""))
+        try await desk().insert("we go.")
+        #expect(app.text == "we go." && app.left == nil)
+        #expect(try await comesBack())
+    }
+
+    // MARK: Typing
+
+    /// Somebody has copied a password. A clipboard that macOS would ask about is treated the same.
+    @Test func typesWhereTheClipboardMayNotBeRead() async throws {
+        copy("secret", "org.nspasteboard.ConcealedType")
+        let text = String(repeating: "Ein Wörtchen 👩‍👧 und ", count: 20), count = app.board.changeCount
+        try await desk().insert(text)
+        #expect(app.text == text && copied == "secret" && app.board.changeCount == count)
+        #expect(app.events.count(where: { $0.type == .keyDown }) < text.count / 10)
+    }
+
+    @Test func aBrowserThatLosesPastesGetsLetters() async throws {
+        app.place.bundle = "com.google.Chrome"
+        try await desk().insert("Hello.")
+        #expect(app.text == "Hello." && app.marks.isEmpty)
+        // Without a field they could be shortcuts of the page.
+        (app.place.field, app.takesLetters) = (.unknown, false)
+        try await desk().insert(" Again.")
+        #expect(app.text == "Hello. Again.")
+    }
+
+    /// Return alone would send a message, and run a command.
+    @Test(arguments: [("com.apple.Terminal", "", kVK_ANSI_J, .maskControl), ("com.example.chat", "", kVK_Return, .maskShift), ("com.apple.mail", "", kVK_Return, []),
+                      ("com.apple.Safari", "Plan - Google Docs", kVK_Return, [])] as [(String, String, Int, CGEventFlags)])
+    func aNewLineSendsNothing(bundle: String, window: String, key: Int, flag: CGEventFlags) async throws {
+        copy("secret", "org.nspasteboard.ConcealedType")
+        app.place = Place(app: "", bundle: bundle, window: window, isTerminal: Place.isTerminal(bundle), field: .text(before: nil, selection: "", after: nil))
+        try await desk().insert("a\nb")
+        let line = try #require(app.events.first { $0.type == .keyDown && $0.getIntegerValueField(.keyboardEventKeycode) != 0 })
+        #expect(app.text == "a\nb" && Int(line.getIntegerValueField(.keyboardEventKeycode)) == key)
+        #expect(line.flags.intersection([.maskControl, .maskShift, .maskCommand]) == flag)
+    }
+
+    /// macOS drops them in an app that was not chosen, and nothing would tell that the text is lost.
+    @Test func typesOnlyWhereLettersArrive() async throws {
+        copy("secret", "org.nspasteboard.ConcealedType")
+        (app.place.field, app.reach, app.takesPastes) = (.unknown, .chosenApps, false)
+        await #expect(throws: DeskError.notAllowed(in: "Chat")) { try await desk().insert("Hello.") }
+        #expect(copied == "Hello." && app.text == "")
+    }
+
+    /// Telex would make "á" of "as".
+    @Test func doesNotTypeThroughAnInputMethod() async throws {
+        copy("secret", "org.nspasteboard.ConcealedType")
+        try await desk(isPlain: false).insert("as it is")
+        #expect(app.text == "as it is" && app.events.count == 4)
+    }
+
+    // MARK: No place for it
+
+    @Test func looksOnceMoreRightBeforeThePaste() async throws {
+        app.second = .password
+        await #expect(throws: DeskError.password) { try await desk().insert("Hello.") }
+        #expect(app.events.isEmpty && copied == "Hello.")
+    }
+
+    @Test(arguments: [(Place.Field.password, Reach.everything, DeskError.password, 0), (.noField, .everything, .noField, 0), (.unknown, .nothing, .notAllowed(in: "Chat"), 0),
+                      (.unknown, .chosenApps, .notAllowed(in: "Chat"), 4), (.unknown, .everything, .notTaken(by: "Chat"), 4)])
+    func leavesTheTextOnTheClipboard(field: Place.Field, reach: Reach, error: DeskError, events: Int) async throws {
+        (app.place.field, app.reach, app.takesPastes) = (field, reach, false)
+        await #expect(throws: error) { try await desk().insert("Hello.") }
+        #expect(copied == "Hello." && app.events.count == events)
+        #expect(error.localizedDescription.hasSuffix("Your text is on the clipboard.") && error.localizedDescription.count < 60)
+        try await aMoment()
+        #expect(copied == "Hello.")
+    }
+
+    /// Between the last word and the text lie some tenths of a second, and a few seconds when Claude writes it.
+    @Test func neverWritesIntoAnotherWindow() async throws {
+        let desk = desk(), place = await desk.place()
+        for (bundle, window) in [("com.example.chat", 3), ("com.example.mail", 2)] as [(String, pid_t)] {
+            (app.place.bundle, app.place.home) = (bundle, Self.element(window))
+            await #expect(throws: DeskError.elsewhere) { try await desk.insert("Hello.", at: place) }
+            #expect(app.events.isEmpty && copied == "Hello.")
+        }
+        // The same window with a new title and another field, and one that the app does not name this time.
+        for window in [Self.element(2), nil] {
+            app.place = Place(app: "Chat", bundle: "com.example.chat", window: "✳ Working", field: .unknown)
+            app.place.home = window
+            try await desk.insert("Hello.", at: place)
+        }
+        #expect(app.text == "Hello.Hello.")
+    }
+
+    /// A text that is only there to be read, in an app that does not say so.
+    @Test func noticesWhenNotEvenLettersArrive() async throws {
+        (app.takesPastes, app.takesLetters, app.place.field) = (false, false, .text(before: "So ", selection: "", after: ""))
+        await #expect(throws: DeskError.notTaken(by: "Chat")) { try await desk().insert("we go.") }
+        #expect(copied == "we go.")
+    }
+
+    @Test func stopsTypingWhenThePersonGoesElsewhere() async throws {
+        (app.place.bundle, app.later) = ("com.google.Chrome", .password)
+        let text = String(repeating: "a long text ", count: 200)
+        await #expect(throws: DeskError.self) { try await desk().insert(text) }
+        #expect(app.text.count < 1000 && copied == text)
+    }
+
+    // MARK: The next text
+
+    @Test func knowsItsLastTextWhereTheAppSaysNothing() async throws {
+        let desk = desk(), own = Place.Field.text(before: "Hello.", selection: "", after: nil)
+        app.place.field = .text(before: nil, selection: "", after: nil)
+        try await desk.insert("Hello.")
+        let time = ContinuousClock.now
+        for field in [Place.Field.unknown, .text(before: nil, selection: "", after: nil), .text(before: "", selection: "", after: "")] {
+            app.place.field = field
+            #expect(await desk.place(sincePress: .seconds(9)).field == own)
+            // They have pressed Return since, or nobody knows.
+            #expect(await desk.place(sincePress: time.duration(to: .now) / 2).field == field)
+            #expect(await desk.place().field == field)
+        }
+        app.place.field = .text(before: "Hello. And", selection: "", after: "")
+        #expect(await desk.place(sincePress: .seconds(9)).field == app.place.field)
+        (app.place.home, app.place.field) = (Self.element(3), .unknown)
+        #expect(await desk.place(sincePress: .seconds(9)).field == .unknown)
+    }
+
+    @Test func readsTheLastFieldAgain() async throws {
+        let desk = desk()
+        #expect(await desk.textNow() == nil)
+        try await desk.insert("Hello.")
+        #expect(await desk.textNow() == "Hello.")
+        // What a terminal says of itself is not what somebody has written there.
+        app.place.isTerminal = true
+        try await desk.insert("ls")
+        #expect(await desk.textNow() == nil)
+    }
+}
