@@ -25,6 +25,8 @@ struct ScribeJob: Sendable {
     /// How they write in this kind of place: rules, and a few examples.
     var style = ""
 
+    /// So many letters of a page that the person keeps about themselves go along.
+    static let longestPage = 5_000
     /// Of a longer selection the model sees only the beginning. To replace it would throw away the rest.
     static let longestSelection = 12_000
 
@@ -39,7 +41,7 @@ struct ScribeJob: Sendable {
     func message(mark: String = String(UInt32.random(in: 100_000_000 ... .max), radix: 36)) -> String {
         let isCut = selection.count > Self.longestSelection
         let parts: [(name: String, text: Substring)] = [
-            ("facts", facts.prefix(5_000)), ("style", style.prefix(5_000)),
+            ("facts", facts.prefix(Self.longestPage)), ("style", style.prefix(Self.longestPage)),
             ("place", "\(app)\n\(window)\n\(kind)\(canWrite ? "" : ". They can only read here.")"),
             ("open", open.prefix(8_000)), ("last", last[...]), ("answered", answered.map { "They: \($0.question)\nYou: \($0.answer)" } ?? ""),
             ("before", before.suffix(3_000)), ("after", after.prefix(1_000)),

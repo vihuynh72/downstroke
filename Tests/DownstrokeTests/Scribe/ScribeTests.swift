@@ -160,6 +160,17 @@ final class PretendClaude: DriverSource, Driver {
         #expect(message.count < long.count + 5_000)
     }
 
+    /// Nobody has to keep a page, and code and commands are not in anybody's style.
+    @Test func everyKindOfPlaceHasItsPage() throws {
+        let folder = URL.temporaryDirectory.appending(path: "style-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func styles() -> [String] { [.chat, .mail, .prompt, .promptInTerminal, .text, .code, .shell].map { ScribeJob.style(for: $0, in: folder) } }
+        #expect(styles() == ["", "", "", "", "", "", ""])
+        for page in ["chat", "mail", "prompt", "other"] { try Data("Like a \(page)".utf8).write(to: folder.appending(path: "\(page).md")) }
+        #expect(styles() == ["Like a chat", "Like a mail", "Like a prompt", "Like a prompt", "Like a other", "", ""])
+    }
+
     /// What they said, what was selected and written there, what the model wrote, and what comes of it.
     static let answers: [(job: ScribeJob, wrote: String, kind: ScribeAnswer.Kind, text: String)] = [
         (ScribeJob(said: ""), "write\n\nHi Ann,\n\nyes.\n", .write, "Hi Ann,\n\nyes."),
