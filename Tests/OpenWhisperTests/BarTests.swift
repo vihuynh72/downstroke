@@ -62,7 +62,7 @@ import Testing
             bar.show(state)
             for _ in 0..<100 where window(at: bar.picture.frame.midX) != bar.touch.windowNumber { try await Task.sleep(for: .milliseconds(20)) }
             #expect(window(at: bar.picture.frame.midX) == bar.touch.windowNumber, "\(state)")
-            #expect(bar.touch.frame.width < 250 && window(at: bar.touch.frame.minX - 5) != bar.picture.windowNumber, "\(state)")
+            #expect(bar.touch.frame.width < bar.picture.frame.width && window(at: bar.touch.frame.minX - 5) != bar.picture.windowNumber, "\(state)")
         }
         bar.show(.working(isScribe: false))
         #expect(!bar.touch.isVisible && bar.picture.isVisible)
