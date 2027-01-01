@@ -173,6 +173,21 @@ import Testing
         #expect(try await saved() == ["c"])
     }
 
+    /// Nobody wants to lose ten texts because a key was pressed for too long.
+    @Test func aHeldKeyDeletesOnlyOne() async throws {
+        try await open(["c", "b", "a"])
+        #expect(panel.press(.delete))
+        for _ in 0..<5 { #expect(panel.press(.delete, isHeld: true)) }
+        #expect(texts == ["a", "b", "c"] && panel.deleted == panel.rows?[0].id && chosen == "b")
+        // It goes on through the rows, and a space in a search is repeated as in any text.
+        _ = panel.press(.down, isHeld: true)
+        #expect(chosen == "c")
+        panel.words = "b"
+        #expect(!panel.press(.open, isHeld: true))
+        for (key, isHeld) in [(PanelModel.Key.settings, false), (.open, false), (.open, true), (.take, true)] { _ = panel.press(key, isHeld: isHeld) }
+        #expect(panel.settings.lines[0].end == .isOn(false))
+    }
+
     @Test func theOnlyOneCanBeDeletedToo() async throws {
         try await open(["a"])
         _ = panel.press(.delete)
