@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static let icon = {
         let icon = NSImage(data: Data(#"""
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18">
-            <path d="M2 9H4V14H2ZM6 6H8V14H6ZM10 10H12V14H10ZM14.5 3H16V16H14.5Z"/></svg>
+            <path d="M2 9.5L4 8V14H2ZM6 6.5L8 5V14H6ZM10 10.5L12 9V14H10ZM15 3H16V16H15Z"/></svg>
             """#.utf8))
         icon?.isTemplate = true
         icon?.accessibilityDescription = "Downstroke"
