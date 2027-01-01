@@ -22,6 +22,8 @@ import Testing
 
         private func part(_ range: Range<Int>) -> String { String(decoding: Array(all.utf16)[range], as: UTF16.self) }
 
+        func wake() -> Bool { true }
+
         func look() -> Spot {
             atLook?.count -= 1
             if let atLook, atLook.count == 0 { atLook.does(self) }
