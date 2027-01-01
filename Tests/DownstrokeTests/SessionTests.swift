@@ -104,7 +104,7 @@ private actor Reader: Hearing {
     @Test func whatIsSaidWhileTheKeyIsDownStandsAtTheCursor() async {
         let session = session(["hello there"])
         await hold(session)
-        #expect(shown.last == .listening(isScribe: false) && muted)
+        #expect(await soon { muted } && shown.last == .listening(isScribe: false))
         session.take(.finish)
         #expect(shown.last == .working(isScribe: false))
         #expect(await soon { shown.last == .hidden })
@@ -148,7 +148,7 @@ private actor Reader: Hearing {
         await hold(session)
         session.take(.finish)
         await hold(session)
-        #expect(shown.last == .listening(isScribe: false) && muted)
+        #expect(await soon { muted } && shown.last == .listening(isScribe: false))
         session.take(.finish)
         #expect(await soon { written.count == 2 && shown.last == .hidden })
         #expect(written == ["one", "two"] && !muted)
