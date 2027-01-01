@@ -24,10 +24,10 @@ enum CommonWords {
         date day death debt default degree demand depth design detail details dinner distance doubt duty earth east education effect effort \
         email end energy english evening everybody everyone evidence example exercise existence experience fact failure faith fall family far \
         fashion fear fire fish focus food foot force form freedom free friends front fruit full fun future gas general glass gold good \
-        government grass gray green growth hair half hand hands harm health heart heat height help high history hold holiday home hope hospital \
+        government grass gray green growth hair half hand hands harm health heart heat height help high history hold holiday home hope hospital hour \
         house ice impact income industry information inside instance insurance interest internet iron issue joy justice kids kind knowledge \
         labor land language large law least left length less life light line literature little long loss love low luck lunch mail mankind \
-        math matter means meat medicine memory metal midnight milk mind mistake money month morning music nature need news night noise \
+        math matter means meat medicine memory metal midnight milk mind minute mistake moment money month morning music nature need news night noise \
         noon north nothing nobody oil order outside page pain paper parallel part particular parts peace people person place plane pleasure \
         plenty police policy politics power practice pressure prison private production progress proof property public purpose quality rain \
         reach real reality reason recently red relief research respect response rest return rice right risk room safety salt sale sales school \
