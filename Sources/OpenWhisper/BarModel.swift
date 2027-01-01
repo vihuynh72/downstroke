@@ -10,8 +10,8 @@ final class BarModel {
         /// It hears the person. `since` is there when they have let go of the key, and so need the time and a way to end it.
         case listening(isScribe: Bool, since: Date? = nil)
         case working(isScribe: Bool)
-        /// One line about what went wrong, with a sign in front.
-        case notice(String, sign: String)
+        /// One line about what went wrong, with a sign in front. A click on a button does something about it.
+        case notice(String, sign: String, isButton: Bool = false)
     }
 
     private(set) var line = VoiceLine()

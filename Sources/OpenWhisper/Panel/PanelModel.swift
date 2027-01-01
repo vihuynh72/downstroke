@@ -67,7 +67,9 @@ final class PanelModel {
 
     init(archive: Archive, settings: Settings, pasteboard: NSPasteboard = .general) {
         (self.archive, self.settings, self.pasteboard) = (archive, settings, pasteboard)
+        settings.onChange = { [weak self] in self?.look() }
         settings.onTrouble = { [weak self] in self?.complain($0) }
+        settings.onLeave = { [weak self] in self?.onLeave() }
         settings.announce = { [weak self] in self?.announce($0) }
     }
 
@@ -81,7 +83,7 @@ final class PanelModel {
     /// It closes. What was corrected or deleted last counts from now on, and trouble has been seen.
     func end() {
         trouble = nil
-        settings.go(to: nil)
+        settings.end()
         close()
         remove()
     }
@@ -140,19 +142,22 @@ final class PanelModel {
         pointer = place
     }
 
-    /// False for a key that belongs to the text that is being written.
-    func press(_ key: Key) -> Bool {
+    /// False for a key that belongs to the text that is being written. `isHeld` when it comes again because nobody has let go of it:
+    /// then it may go on through the rows, but not delete one after the other.
+    func press(_ key: Key, isHeld: Bool = false) -> Bool {
         if correction != nil {
             if key == .take { save() } else if key == .leave { correction = nil } else { return false }
             return true
         }
+        switch key {
+        case _ where settings.page != nil: break
+        case .open where !isAmongRows, .delete where !isAmongRows, .undo where deleted == nil: return false
+        default: break
+        }
+        if isHeld, ![.up, .down, .pageUp, .pageDown].contains(key) { return true }
         if key == .settings || settings.page != nil {
             key == .settings ? toggleSettings() : settings.press(key)
             return true
-        }
-        switch key {
-        case .open where !isAmongRows, .delete where !isAmongRows, .undo where deleted == nil: return false
-        default: break
         }
         guard let looking else { act(key); return true }
         // Whoever is quick presses it before the search is through.
@@ -170,7 +175,7 @@ final class PanelModel {
         case .down: move(1)
         case .pageUp: turn(-1)
         case .pageDown: turn(1)
-        case .take: row.map(copy)
+        case .take: if let row { copy(row) } else if hasNothing { settings.willow?.act() }
         case .open: row.map(open)
         case .leave: onLeave()
         case .play: row.map(play)
@@ -180,6 +185,9 @@ final class PanelModel {
         case .settings: break
         }
     }
+
+    /// Nobody has dictated anything yet.
+    var hasNothing: Bool { rows?.isEmpty == true && words.isEmpty }
 
     func toggleSettings() {
         close()

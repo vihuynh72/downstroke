@@ -12,22 +12,35 @@ final class Memory: UserDefaults {
 }
 
 extension Settings.Mac {
-    /// A Mac on which nothing is and nothing happens. The real one would change the login items.
-    static let empty = Settings.Mac(microphones: { [] }, opensAtLogin: { false }, openAtLogin: { _ in })
+    /// A Mac on which nothing is and nothing happens. The real one would change the login items and read the real history.
+    static let empty = Settings.Mac(willow: URL(filePath: "/nowhere"), microphones: { [] }, opensAtLogin: { false }, openAtLogin: { _ in }, show: { _ in },
+                                    trash: { _ in throw CocoaError(.featureUnsupported) })
 }
 
 @MainActor @Suite final class SettingsTests {
-    private let defaults = Memory()
+    private let folder = URL.temporaryDirectory.appending(path: "settings-\(UUID().uuidString)"), defaults = Memory()
+    private var ours: URL { folder.appending(path: "ours") }
+    private lazy var archive = Archive(folder: ours)
     private var mac = Settings.Mac.empty
-    private var trouble: [String] = []
+    private var trouble: [String] = [], changes = 0
     /// Made when it is first asked for, so that a test can change the Mac before.
     private lazy var settings = {
-        let settings = Settings(defaults: defaults, mac: mac)
-        settings.onTrouble = { [unowned self] in trouble.append($0) }
+        let settings = Settings(archive: archive, folder: ours, defaults: defaults, mac: mac)
+        settings.onTrouble = { [weak self] in self?.trouble.append($0) }
+        settings.onChange = { [weak self] in self?.changes += 1 }
         return settings
     }()
 
+    deinit { try? FileManager.default.removeItem(at: folder) }
+
     private func line(_ name: String) throws -> Settings.Line { try #require(settings.lines.first { $0.name.hasPrefix(name) }) }
+    private func names(in folder: URL) throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() }
+    /// It is there a moment after the page has opened.
+    private func count(is texts: String) async throws {
+        for _ in 0..<1_000 where try line("Move everything").value != texts { await Task.yield() }
+        #expect(try line("Move everything").value == texts)
+    }
+    private func said(_ text: String) -> Dictation { Dictation(seconds: 1, heard: text, text: text) }
 
     @Test func otherSoundIsMutedUntilSomebodySwitchesItOff() throws {
         settings.go(to: .all)
@@ -75,5 +88,56 @@ extension Settings.Mac {
         #expect(settings.chosen == 2)
         press(.up, .up, .up, .take, .leave, .leave)
         #expect(defaults.string(forKey: InputDevice.setting) == nil && settings.page == nil)
+    }
+
+    @Test func theHistoryOfWillowVoiceComesAlong() async throws {
+        #expect(settings.willow == nil)
+        mac.willow = folder.appending(path: "willow")
+        let other = Settings(archive: archive, folder: ours, defaults: defaults, mac: mac), transcripts = mac.willow.appending(path: "Transcripts")
+        try FileManager.default.createDirectory(at: transcripts, withIntermediateDirectories: true)
+        for i in 0..<60 { try Data(#"{"text":"text \#(i)","date":\#(800_000_000 + i)}"#.utf8).write(to: transcripts.appending(path: "\(UUID()).json")) }
+        // Pressed twice, it still comes once.
+        other.willow?.act()
+        #expect(other.willow?.way == 0)
+        other.willow?.act()
+        await other.work?.value
+        #expect(other.willow?.value == "60 added" && other.willow?.way == nil && other.lines.last?.value == "60 texts")
+        other.willow?.act()
+        await other.work?.value
+        #expect(other.willow?.value == "nothing new")
+        #expect(await archive.recent(99).count == 60)
+    }
+
+    @Test func everythingGoesIntoTheTrashInOneFolder() async throws {
+        let bin = folder.appending(path: "bin")
+        mac.trash = { try FileManager.default.moveItem(at: $0, to: bin) }
+        try await archive.keep(said("one"), sound: [Float](repeating: 0.1, count: 16_000))
+        try await archive.keep(said("two"), sound: [])
+        try Data().write(to: ours.appending(path: "words.txt"))
+        settings.go(to: .all)
+        try await count(is: "2 texts")
+        try line("Move everything").act()
+        await settings.work?.value
+        #expect(try line("Move everything").value == "0 texts" && changes == 1 && trouble.isEmpty)
+        #expect(try names(in: ours) == ["words.txt"] && names(in: bin) == ["sounds", "texts"])
+        #expect(await archive.recent(9).isEmpty)
+        // What is dictated afterwards is kept as ever.
+        try await archive.keep(said("three"), sound: [])
+        #expect(await Archive(folder: ours).recent(9).map(\.text) == ["three"])
+    }
+
+    @Test func whatTheTrashDoesNotTakeIsStillThere() async throws {
+        settings.go(to: .all)
+        // With nothing there, nothing goes anywhere.
+        try line("Move everything").act()
+        #expect(settings.work == nil)
+        try await archive.keep(said("one"), sound: [])
+        settings.go(to: .all)
+        try await count(is: "1 text")
+        try line("Move everything").act()
+        await settings.work?.value
+        #expect(trouble.count == 1 && trouble[0].hasPrefix("The Trash did not take it: "))
+        #expect(try line("Move everything").value == "1 text" && names(in: ours) == ["texts"])
+        for archive in [archive, Archive(folder: ours)] { #expect(await archive.recent(9).map(\.text) == ["one"]) }
     }
 }

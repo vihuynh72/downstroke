@@ -6,7 +6,7 @@ import Testing
 /// Writes into a pretend app, on a clipboard of its own. No event reaches the Mac.
 @Suite(.serialized, .timeLimit(.minutes(1))) final class DeskTests {
     /// One field that does what the keys say, as far as it is told to.
-    private final class App {
+    private final class App: Reader {
         var place = Place(app: "Chat", bundle: "com.example.chat", field: .text(before: "", selection: "", after: "")), reach = Reach.everything
         var takesPastes = true, takesLetters = true
         /// What the field becomes at the second look, and after some letters.
@@ -21,6 +21,10 @@ import Testing
             if looks == 2, let second { place.field = second }
             return Spot(place: place, reach: reach, field: DeskTests.element(1))
         }
+
+        func text(of field: Place.Element) -> String? { text }
+        func counted(in field: Place.Element) -> String? { nil }
+        func select(_ stretch: Range<Int>, in field: Place.Element) -> String? { nil }
 
         func take(_ event: CGEvent) {
             events.append(event)
@@ -43,7 +47,7 @@ import Testing
     private static func element(_ number: pid_t) -> Place.Element { Place.Element(node: AXUIElementCreateApplication(number)) }
 
     private func desk(isPlain: Bool = true) -> Desk {
-        Desk(look: app.look, read: { [app] _ in app.text }, keyboard: { Keyboard(v: 9, j: 38, isPlain: isPlain) }, post: app.take, board: app.board, patience: 0.05)
+        Desk(reader: app, keyboard: { Keyboard(v: 9, j: 38, isPlain: isPlain) }, post: app.take, board: app.board, patience: 0.05)
     }
 
     init() {

@@ -60,7 +60,7 @@ extension SoundAlikes {
         let isAtTheStart = place.lowerBound == 0 || ".?!".contains(words[place.lowerBound - 1].last!)
         let hasCapital = Self.hasCapital(parts, isAtTheStart: isAtTheStart)
         let around = words[max(0, place.lowerBound - 5)..<min(words.count, place.upperBound + 5)].joined(separator: " ")
-        let isSomebody = Self.tags(of: around).contains { $0.tag == .personalName && $0.word == name.lowercased() }
+        let isSomebody = Grammar.tags(of: around).contains { $0.tag == .personalName && $0.word == name.lowercased() }
         guard isSomebody || parts.contains(where: { !isKnown($0.lowercased()) }) || hasCapital && !Self.hasCapital(said, isAtTheStart: isAtTheStart) else { return nil }
         // Tuesday and Thursday sound alike as well. But both are names, so that was a change of mind, and so is Swift and SwiftUI.
         let isAName = names.contains { $0.name == heard } || said.count == 1 && isKnown(heard) && !isKnown(heard.lowercased())

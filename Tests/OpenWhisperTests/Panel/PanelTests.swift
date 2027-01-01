@@ -23,6 +23,14 @@ import Testing
         #expect(RowView.ago(now - 7 * 86_400, now: now) == (now - 7 * 86_400).formatted(.dateTime.month().day()))
     }
 
+    @Test func whereItWentIsSaidWithoutGaps() {
+        var row = Dictation(date: .now - 7_200, seconds: 1, heard: "", text: "", app: "Notes", isScribe: true)
+        let ago = row.date.formatted(.relative(presentation: .named))
+        #expect(RowView.spoken(row) == "Notes, \(ago), Scribe")
+        (row.app, row.isScribe) = ("", false)
+        #expect(RowView.spoken(row) == ago)
+    }
+
     @Test func itHangsUnderTheSignAndIsWholeOnTheScreen() {
         let screen = NSRect(x: 0, y: 0, width: 1512, height: 949), size = PanelView.size
         func place(_ x: Double?) -> NSRect { Panel.place(under: x.map { NSRect(x: $0, y: 949, width: 34, height: 33) }, on: screen) }
@@ -43,7 +51,7 @@ import Testing
     }
 
     @Test func theCursorIsInTheFieldFromTheStart() async throws {
-        let archive = Archive(folder: .temporaryDirectory.appending(path: "panel-nothing")), panel = PanelModel(archive: archive, settings: Settings(mac: .empty))
+        let archive = Archive(folder: .temporaryDirectory.appending(path: "panel-nothing")), panel = PanelModel(archive: archive, settings: Settings(archive: archive, mac: .empty))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: PanelView.size), styleMask: .borderless, backing: .buffered, defer: true)
         window.contentView = NSHostingView(rootView: PanelView(panel: panel))
         for _ in 0..<100 where !(window.firstResponder is NSTextView) {

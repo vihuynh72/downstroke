@@ -53,6 +53,9 @@ public actor Listener {
         var listening: Task<Void, Never>?
         var sound: [Float] = []
         var problem: String?
+        /// Where it was cut, the texts of the pieces, and the texts of the few seconds around each cut. All of them are read while
+        /// the person goes on talking.
+        var cuts: [Int] = [], pieces: [Task<String, Error>] = [], joints: [Task<String, Error>] = []
 
         init(_ microphone: any SoundSource, _ feed: Audio.Continuation) {
             (self.microphone, self.feed) = (microphone, feed)
@@ -117,15 +120,19 @@ public actor Listener {
 
     /// Ends with the microphone, or soon after the key has gone up.
     private func listen(to audio: Audio, for recording: Recording, _ onLoss: @Sendable (String) -> Void) async {
-        var loudness = Loudness(), end: Int?
-        loudness.hear(recording.sound)
+        var cutter = Cutter(), end: Int?
+        _ = cutter.hear(recording.sound)
         do {
             for try await samples in audio {
                 if samples == nil { end = recording.sound.count }
                 recording.sound += samples ?? []
-                loudness.hear(samples ?? [])
+                if let cut = cutter.hear(samples ?? []) {
+                    recording.pieces.append(read((recording.cuts.last ?? 0)..<cut, of: recording))
+                    recording.cuts.append(cut)
+                }
+                if let cut = recording.cuts.last, recording.sound.count >= cut + Self.around { readJoint(of: recording) }
                 // People let go of the key on the last sound, so it goes on until that is over.
-                if let end, loudness.silence >= 0.1 || recording.sound.count - end >= Self.longestTail { return }
+                if let end, cutter.loudness.silence >= 0.1 || recording.sound.count - end >= Self.longestTail { return }
             }
         } catch {
             recording.problem = error.localizedDescription
@@ -134,6 +141,34 @@ public actor Listener {
     }
 
     private static let longestTail = VoiceMeter.sampleRate * 3 / 10
+    /// This much on both sides of a cut tells whether a sentence ends there. With half of it, every eighth cut stays unclear.
+    private static let around = 5 * VoiceMeter.sampleRate
+
+    /// Reads a part of the sound in the background.
+    private func read(_ part: Range<Int>, of recording: Recording) -> Task<String, Error> {
+        let sound = Array(recording.sound[part.clamped(to: recording.sound.indices)])
+        return Task {
+            try await load()
+            return try await parts.ears.read(sound)
+        }
+    }
+
+    /// Reads what lies around the last cut, once.
+    private func readJoint(of recording: Recording) {
+        guard let cut = recording.cuts.last, recording.joints.count < recording.cuts.count else { return }
+        recording.joints.append(read(cut - Self.around..<cut + Self.around, of: recording))
+    }
+
+    /// Reads what is left, and puts it together with what was read while the person talked.
+    private func text(of recording: Recording) async throws -> String {
+        readJoint(of: recording)
+        recording.pieces.append(read((recording.cuts.last ?? 0)..<recording.sound.count, of: recording))
+        var text = try await recording.pieces[0].value
+        for (piece, joint) in zip(recording.pieces.dropFirst(), recording.joints) {
+            text = try await joined(text, piece.value, across: joint.value)
+        }
+        return text
+    }
 
     /// Closes the microphone once the last word is over, and returns what was said since `begin`.
     public func finish() async -> Heard {
@@ -154,8 +189,12 @@ public actor Listener {
         close(recording)
         var heard = Heard(sound: recording.sound, problem: recording.problem)
         do {
-            try await load()
-            heard.text = try await parts.ears.read(heard.sound)
+            if let text = try? await text(of: recording) {
+                heard.text = text
+            } else {
+                // One piece has failed, perhaps long ago. So everything is read once more.
+                heard.text = try await read(heard.sound.indices, of: recording).value
+            }
         } catch {
             heard.problem = error.localizedDescription
         }

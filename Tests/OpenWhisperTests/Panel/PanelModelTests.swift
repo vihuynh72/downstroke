@@ -7,7 +7,8 @@ import Testing
     private let folder = URL.temporaryDirectory.appending(path: "panel-\(UUID().uuidString)")
     private let pasteboard = NSPasteboard.withUniqueName()
     private lazy var archive = Archive(folder: folder)
-    private lazy var panel = PanelModel(archive: archive, settings: Settings(defaults: Memory(), mac: .empty), pasteboard: pasteboard)
+    private var mac = Settings.Mac.empty
+    private lazy var panel = PanelModel(archive: archive, settings: Settings(archive: archive, folder: folder, defaults: Memory(), mac: mac), pasteboard: pasteboard)
     private var heard: [String] = []
 
     deinit {
@@ -20,7 +21,8 @@ import Testing
         let month = folder.appending(path: "texts/2001-01.jsonl")
         try FileManager.default.createDirectory(at: month.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data(texts.enumerated().map { i, text in try JSONEncoder().encode(said(text, at: i)) + [10] }.joined()).write(to: month)
-        panel.announce = { [unowned self] in heard.append($0) }
+        // A timer or a search can still say something when the test is over.
+        panel.announce = { [weak self] in self?.heard.append($0) }
         panel.begin()
         await panel.settle()
     }
@@ -171,6 +173,21 @@ import Testing
         #expect(try await saved() == ["c"])
     }
 
+    /// Nobody wants to lose ten texts because a key was pressed for too long.
+    @Test func aHeldKeyDeletesOnlyOne() async throws {
+        try await open(["c", "b", "a"])
+        #expect(panel.press(.delete))
+        for _ in 0..<5 { #expect(panel.press(.delete, isHeld: true)) }
+        #expect(texts == ["a", "b", "c"] && panel.deleted == panel.rows?[0].id && chosen == "b")
+        // It goes on through the rows, and a space in a search is repeated as in any text.
+        _ = panel.press(.down, isHeld: true)
+        #expect(chosen == "c")
+        panel.words = "b"
+        #expect(!panel.press(.open, isHeld: true))
+        for (key, isHeld) in [(PanelModel.Key.settings, false), (.open, false), (.open, true), (.take, true)] { _ = panel.press(key, isHeld: isHeld) }
+        #expect(panel.settings.lines[0].end == .isOn(false))
+    }
+
     @Test func theOnlyOneCanBeDeletedToo() async throws {
         try await open(["a"])
         _ = panel.press(.delete)
@@ -244,6 +261,19 @@ import Testing
         _ = panel.press(.settings)
         panel.end()
         #expect(panel.settings.page == nil)
+    }
+
+    @Test func anEmptyPanelBeginsWithWhatWasDictatedElsewhere() async throws {
+        mac.willow = folder.appending(path: "willow")
+        let transcripts = mac.willow.appending(path: "Transcripts")
+        try FileManager.default.createDirectory(at: transcripts, withIntermediateDirectories: true)
+        try Data(#"{"text":"from before","date":800000000}"#.utf8).write(to: transcripts.appending(path: "\(UUID()).json"))
+        try await open([])
+        #expect(panel.hasNothing)
+        _ = panel.press(.take)
+        await panel.settings.work?.value
+        await panel.settle()
+        #expect(texts == ["from before"] && chosen == "from before" && pasteboard.string(forType: .string) == nil)
     }
 
     /// What another start of the app would find.

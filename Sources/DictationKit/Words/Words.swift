@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 
 /// The names and words this person uses, one on each line of a text file that they can read and change. Behind a colon stands how
 /// a name was written wrong before: "Claude: clock, clot".
@@ -13,9 +13,7 @@ public struct Words: Sendable {
     /// Finds them in a text by their sound, and also the names that stand on the screen right now.
     public func alikes(onScreen: [String] = []) -> SoundAlikes {
         let words = (lines ?? []).compactMap(Self.parsed)
-        return SoundAlikes(words.map(\.name), onScreen: onScreen, misheard: Dictionary(words.map { ($0.name, $0.misheard) }, uniquingKeysWith: +)) {
-            NSSpellChecker.shared.checkSpelling(of: $0, startingAt: 0, language: "en", wrap: false, inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
-        }
+        return SoundAlikes(words.map(\.name), onScreen: onScreen, misheard: Dictionary(words.map { ($0.name, $0.misheard) }, uniquingKeysWith: +)) { Fit.isKnown($0) }
     }
 
     public func forget(_ name: String) {

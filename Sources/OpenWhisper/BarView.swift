@@ -25,9 +25,10 @@ struct BarView: View {
             case .working(let isScribe):
                 if isScribe { sign("pencil") }
                 waiting
-            case .notice(let words, let sign):
+            case .notice(let words, let sign, let isButton):
                 self.sign(sign)
                 Text(words).font(Ink.words).foregroundStyle(Ink.ink).lineLimit(1)
+                if isButton { self.sign("chevron.right") }
             }
         }
         .padding(.horizontal, 14)
@@ -50,7 +51,7 @@ struct BarView: View {
         case .hidden: ""
         case .listening(let isScribe, _): isScribe ? "Scribe is listening" : "Listening"
         case .working: "Writing"
-        case .notice(let words, _): words
+        case .notice(let words, _, _): words
         }
     }
 

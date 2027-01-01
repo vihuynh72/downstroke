@@ -1,5 +1,4 @@
 import Foundation
-import NaturalLanguage
 
 /// Finds the person's own names in what a recognizer has written. It hears them right and spells them as it likes, so they are
 /// compared by their sound: "Cogni" is Cognee, and "Peradiv" is Paradev.
@@ -40,6 +39,7 @@ public struct SoundAlikes: Sendable {
         while i < words.count {
             // The longest name first, so that "An Nguyen" is found before "An".
             for count in stride(from: min(4, words.count - i), to: 0, by: -1) {
+                if isListed(Self.bare(words[i..<i + count]).text) { i += count - 1; break }
                 guard let name = name(at: i..<i + count, of: words) else { continue }
                 words.replaceSubrange(i..<i + count, with: [name])
                 break
@@ -49,44 +49,64 @@ public struct SoundAlikes: Sendable {
         return words.joined(separator: " ")
     }
 
-    /// The name that these words are meant to be, with whatever stood around them. Only for what is no word at all: an everyday word
-    /// and somebody else's name stay, because nobody can tell from the sound alone that they are wrong.
+    private func isListed(_ name: String) -> Bool { names.contains { $0.name == name } }
+
+    /// How well some words fit a name. Spelled like it, or as it was misheard before, is better than the same sound.
+    private enum Fitness: Int { case spelled, misheard, sameSound, nearly, distant }
+
+    /// The name that these words are meant to be, with whatever stood around them.
     private func name(at place: Range<Int>, of words: [String]) -> String? {
         // A name does not go on behind a comma, only behind an initial such as "V."
-        guard words[place].dropLast().allSatisfy({ $0.last!.isLetter || $0.count == 2 && $0.last == "." }) else { return nil }
-        let text = words[place].joined(separator: " ")
-        let start = text.prefix { !$0.isLetter && !$0.isNumber }, rest = text.dropFirst(start.count)
-        var end = String(rest.reversed().prefix { !$0.isLetter && !$0.isNumber }.reversed()), heard = String(rest.dropLast(end.count))
-        for mark in ["'s", "’s"] where heard.hasSuffix(mark) { (heard, end) = (String(heard.dropLast(2)), mark + end) }
-        let letters = Self.letters(heard), sound = Self.sound(of: heard), parts = Self.parts(of: heard)
-        guard letters.count >= 2, !names.contains(where: { $0.name == heard }) else { return nil }
-        /// 0 when it is spelled like that, 1 for the same sound, 2 for nearly the same. Nil when it is another word.
-        func difference(from name: Name) -> Int? {
-            if name.letters == letters || name.misheard.contains(letters) { return 0 }
-            if name.sound == sound { return sound.count >= 3 ? 1 : nil }
+        guard words[place].dropLast().allSatisfy({ $0.last!.isLetter || $0.last!.isNumber || $0.count == 2 && $0.last == "." }) else { return nil }
+        let (start, heard, end) = Self.bare(words[place]), letters = Self.letters(heard), sound = Self.sound(of: heard), parts = Self.parts(of: heard)
+        guard letters.count >= 2 else { return nil }
+        func fitness(of name: Name) -> Fitness? {
+            if name.letters == letters { return .spelled }
+            if name.misheard.contains(letters) { return .misheard }
+            // "Zwift too" sounds like SwiftUI, but nobody hears a small word into a name.
+            guard parts.count == 1 || !parts.contains(where: { CommonWords.small.contains($0.lowercased()) }) else { return nil }
+            if name.sound == sound { return sound.count >= 3 ? .sameSound : nil }
             let most = name.sound.count / 5
-            return parts.count == name.words && most > 0 && name.sound.first == sound.first && abs(name.sound.count - sound.count) <= most
-                && Self.distance(name.sound, sound) <= most ? 2 : nil
+            guard parts.count == name.words, name.sound.count >= 4, name.sound.first == sound.first, abs(name.sound.count - sound.count) <= max(1, most) else { return nil }
+            let distance = Self.distance(name.sound, sound)
+            return distance <= most ? .nearly : distance == 1 ? .distant : nil
         }
-        let found = names.compactMap { name in difference(from: name).map { (name: name, difference: $0) } }
-        // The dictionary is slow, so it is asked last.
-        guard !found.isEmpty, parts.contains(where: { !isKnown($0) && !isKnown($0.lowercased()) }) else { return nil }
-        let isPart = place.lowerBound > 0 && start.isEmpty && isAName(words[place.lowerBound - 1]) || place.upperBound < words.count && end.isEmpty && isAName(words[place.upperBound])
-        return isPart ? nil : found.filter { !$0.name.isGuess || Self.parts(of: $0.name.name).contains { !isKnown($0.lowercased()) } }
-            .min { $0.difference < $1.difference }.map { start + $0.name.name + end }
+        let found = names.compactMap { name in fitness(of: name).map { (name: name, fitness: $0) } }
+        // The dictionary is slow, so it is asked only now.
+        guard !found.isEmpty, let best = found.filter({ !$0.name.isGuess || Self.parts(of: $0.name.name).contains { !isKnown($0.lowercased()) } })
+            .min(by: { $0.fitness.rawValue < $1.fitness.rawValue }), isMeant(best.fitness, by: parts, at: place, of: words) else { return nil }
+        return start + best.name.name + end
     }
 
-    /// Whether it is a name that is not on the list. What stands beside it belongs to it: "Santa Clarra" is not about Clara.
-    private func isAName(_ word: String) -> Bool {
-        word.allSatisfy(\.isLetter) && word.first!.isUppercase && !isKnown(word.lowercased()) && !names.contains { $0.name == word }
+    /// The words without what stands around them: brackets, a comma, or the end of "Claude's".
+    private static func bare(_ words: ArraySlice<String>) -> (start: String, text: String, end: String) {
+        let text = words.joined(separator: " "), start = text.prefix { !$0.isLetter && !$0.isNumber }, rest = text.dropFirst(start.count)
+        let end = String(rest.reversed().prefix { !$0.isLetter && !$0.isNumber }.reversed()), bare = rest.dropLast(end.count)
+        let mark = ["'s", "’s"].first(where: bare.hasSuffix) ?? ""
+        return (String(start), String(bare.dropLast(mark.count)), mark + end)
     }
 
-    /// What kind of word macOS takes each of them for.
-    static func tags(of text: String) -> [(tag: NLTag?, word: String, range: Range<String.Index>)] {
-        let tagger = NLTagger(tagSchemes: [.nameTypeOrLexicalClass])
-        tagger.string = text
-        return tagger.tags(in: text.startIndex..<text.endIndex, unit: .word, scheme: .nameTypeOrLexicalClass, options: .omitWhitespace)
-            .map { ($0.0, text[$0.1].lowercased(), $0.1) }
+    /// Whether a text begins with one of the names. Then it needs its capital letter in the middle of a sentence too.
+    public func stand(atTheStartOf text: String) -> Bool {
+        let words = text.split(whereSeparator: \.isWhitespace).prefix(4).map(String.init)
+        return words.indices.contains { i in names.contains { !$0.isGuess && $0.name == Self.bare(words[...i]).text } }
+    }
+
+    private func isMeant(_ fitness: Fitness, by heard: [String], at place: Range<Int>, of words: [String]) -> Bool {
+        let isNoWord = heard.contains { !isKnown($0) && !isKnown($0.lowercased()) } || words[place].contains { $0.contains(where: \.isLetter) && $0.contains(where: \.isNumber) }
+        guard let grammar = Grammar(place, of: words) else { return false }
+        // "Google Cloud" is not about Claude.
+        if grammar.namesBeside.contains(where: { !isListed($0.name) && ($0.isSure || !isKnown($0.name.lowercased())) }) { return false }
+        // What is no word at all can only be the name.
+        if isNoWord { return fitness != .distant }
+        switch fitness {
+        // The person's own list says so, so only a clear everyday word is one.
+        case .misheard: return grammar.verdict != .word || heard.contains { !isKnown($0.lowercased()) }
+        // "Resend it" and "a swift answer" are everyday words, and names as well.
+        case .spelled: return grammar.verdict == .name || grammar.verdict == .unclear && grammar.isANoun
+        // That it sounds like a name says little, so there has to be one. "Ask users" needs none, and "Ask Quinn" has one.
+        default: return grammar.verdict == .name && heard.allSatisfy { $0 == $0.lowercased() && !$0.hasSuffix("s") }
+        }
     }
 
     static func parts(of text: String) -> [String] {

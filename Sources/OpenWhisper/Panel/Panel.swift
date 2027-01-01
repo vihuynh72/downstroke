@@ -10,6 +10,7 @@ final class Panel: NSObject, NSWindowDelegate {
     let model: PanelModel
     private let window = KeyWindow(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     /// The row that was copied stays a moment longer than the rest. By then the keyboard is back already, so nobody has to wait.
+    /// It also takes the second click of a double click, which would go to the app below.
     private let receipt = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     private var isOpen = false
     private var clicks: Any?
@@ -22,7 +23,6 @@ final class Panel: NSObject, NSWindowDelegate {
             (window.backgroundColor, window.isOpaque, window.hasShadow, window.level) = (.clear, false, true, .popUpMenu)
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         }
-        receipt.ignoresMouseEvents = true
         (window.title, window.delegate) = ("openwhisper", self)
         window.press = { [weak self] in self?.press($0) ?? false }
         model.onLeave = { [weak self] in self?.close() }
@@ -91,7 +91,7 @@ final class Panel: NSObject, NSWindowDelegate {
         guard field?.hasMarkedText() != true else { return false }
         // Somebody who goes through the buttons with the keyboard presses them with Return or Space.
         let isOnAButton = field == nil && window.firstResponder !== window && window.firstResponder !== window.contentView
-        if let key = Self.key(of: event), !isOnAButton || ![.take, .open].contains(key), model.press(key) { return true }
+        if let key = Self.key(of: event), !isOnAButton || ![.take, .open].contains(key), model.press(key, isHeld: event.isARepeat) { return true }
         guard event.modifierFlags.contains(.command), let letter = event.charactersIgnoringModifiers else { return false }
         if letter == "q" { NSApp.terminate(nil) }
         // An app without a menu has no Edit menu, and without one these do nothing.

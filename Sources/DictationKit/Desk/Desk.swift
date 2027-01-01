@@ -10,6 +10,9 @@ public enum DeskError: LocalizedError, Equatable {
     /// With the name of the app.
     case notTaken(by: String)
     case notAllowed(in: String)
+    /// It is gone, or nobody can be sure which words are it.
+    case lastNotFound
+    case stillSelected
 
     /// One line for the person.
     public var errorDescription: String? {
@@ -19,6 +22,8 @@ public enum DeskError: LocalizedError, Equatable {
         case .noField: "There is no text field here."
         case .notTaken(let app): "\(app.isEmpty ? "The app" : app) did not take it."
         case .notAllowed(let app): "I may not write in \(app.isEmpty ? "this app" : app)."
+        case .lastNotFound: "I cannot find the last text."
+        case .stillSelected: "Your selection would be lost."
         }
         return reason + " Your text is on the clipboard."
     }
@@ -30,24 +35,20 @@ public actor Desk {
     private let queue = DispatchSerialQueue(label: "dictation.desk", qos: .userInteractive)
     public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
-    private let look: () -> Spot, read: (Place.Element) -> String?
-    private let keyboard: @MainActor () -> Keyboard, keys: Keys, clipboard: Clipboard
+    private let reader: any Reader, keyboard: @MainActor () -> Keyboard, keys: Keys, clipboard: Clipboard
     /// How many seconds an app has to take a text, and how long the text then stays on the clipboard. Some read it several times, and
     /// a clipboard manager can have been the first.
     private let patience: Double
-    /// Where the last text went.
-    private var last: (spot: Spot, text: String, time: ContinuousClock.Instant)?
+    private var last: LastText?
 
     public init() {
-        let reader = FieldReader()
         // Where the person has chosen single apps, macOS lets keys through only on this way.
-        self.init(look: reader.look, read: reader.text, keyboard: Keyboard.now, post: { $0.post(tap: .cgSessionEventTap) }, board: .general, patience: 1)
+        self.init(reader: FieldReader(), keyboard: Keyboard.now, post: { $0.post(tap: .cgSessionEventTap) }, board: .general, patience: 1)
     }
 
     /// Tests have a pretend app, a keyboard that nobody can change, and a clipboard of their own.
-    init(look: @escaping () -> Spot, read: @escaping (Place.Element) -> String?, keyboard: @escaping @MainActor () -> Keyboard,
-         post: @escaping (CGEvent) -> Void, board: NSPasteboard, patience: Double) {
-        (self.look, self.read, self.keyboard, self.patience) = (look, read, keyboard, patience)
+    init(reader: any Reader, keyboard: @escaping @MainActor () -> Keyboard, post: @escaping (CGEvent) -> Void, board: NSPasteboard, patience: Double) {
+        (self.reader, self.keyboard, self.patience) = (reader, keyboard, patience)
         (keys, clipboard) = (Keys(post: post), Clipboard(board))
     }
 
@@ -61,13 +62,9 @@ public actor Desk {
     /// `sincePress` is how long the person has not pressed a key or clicked, other than those for talking. Where an app does not say
     /// what stands before the cursor, it is the last text from here, if the person has touched nothing since.
     public func place(sincePress: Duration = .zero) -> Place {
-        let spot = look()
+        let spot = reader.look()
         var place = spot.place
-        guard let last, !place.isElsewhere(than: last.spot.place), spot.field == last.spot.field, sincePress > last.time.duration(to: .now) else { return place }
-        switch place.field {
-        case .unknown, .text(before: nil, _, _), .text(before: "", selection: "", _): place.field = .text(before: last.text, selection: "", after: nil)
-        default: break
-        }
+        if let last, isRightBehindIt(spot, sincePress) { place.field = .text(before: last.text, selection: "", after: nil) }
         return place
     }
 
@@ -75,10 +72,84 @@ public actor Desk {
     /// It returns once the app has taken the text. What the person had copied is on the clipboard again a second later.
     ///
     /// `place` is where the text was meant for. When the person has gone to another window since, it is not written.
-    public func insert(_ text: String, at place: Place? = nil) async throws {
+    /// With `behindSelection`, what is selected stays and the text comes behind it.
+    public func insert(_ text: String, at place: Place? = nil, behindSelection: Bool = false) async throws {
         guard !text.isEmpty else { return }
         let keyboard = await keyboard()
-        // From here on nothing waits for anybody else, so two texts cannot get mixed up.
+        guard behindSelection else { return try write(text, meantFor: place, keyboard) }
+        let spot = try target(for: text, meantFor: place)
+        if let field = spot.field, let selection = spot.caret, !selection.isEmpty {
+            let end = selection.upperBound..<selection.upperBound
+            // Nearly every field does the same for this key, also one that does not let anybody else select.
+            if reader.select(end, in: field) == nil {
+                keys.press(CGKeyCode(kVK_RightArrow))
+                _ = happens { reader.look().caret == end }
+            }
+        }
+        try write(text, meantFor: place, keyboard, when: { $0?.isEmpty != false }, orElse: .stillSelected)
+    }
+
+    /// Puts another version in the place of the last text, and leaves everything else as it is. One undo brings the old version back,
+    /// other than in a terminal. `sincePress` and `place` are the same as in `place` and `insert`.
+    ///
+    /// When the person has corrected something in it, the corrected text goes. When it is not certain which words are it, nothing happens
+    /// to them and this throws.
+    public func replaceLast(with text: String, sincePress: Duration = .zero, at place: Place? = nil) async throws {
+        guard !text.isEmpty else { return }
+        let keyboard = await keyboard(), spot = try target(for: text, meantFor: place)
+        if let found = find(in: spot), let field = spot.field {
+            guard reader.select(found.stretch, in: field) == found.text else { throw leave(text, .lastNotFound) }
+            return try write(text, meantFor: place, keyboard, when: { $0 == found.stretch })
+        }
+        guard isRightBehindIt(spot, sincePress), deletesIt(in: spot) else { throw leave(text, .lastNotFound) }
+        try write(text, meantFor: place, keyboard)
+    }
+
+    /// The last text as it stands there now, and how long ago it was written. Nil when it is gone or the keyboard is in another window.
+    public func lastText(sincePress: Duration = .zero) -> (text: String, age: Duration)? {
+        let spot = reader.look()
+        guard let last else { return nil }
+        let text = find(in: spot).map { FieldReader.broken($0.text, as: spot.field.flatMap(reader.text) ?? "") }
+        return (text ?? (isRightBehindIt(spot, sincePress) ? last.text : nil)).map { ($0, last.time.duration(to: .now)) }
+    }
+
+    /// What the field holds now that the last text went into, also when something else has the keyboard. Nil where the app does not say.
+    public func textNow() -> String? {
+        last.flatMap { $0.spot.place.isTerminal ? nil : $0.spot.field }.flatMap(reader.text)
+    }
+
+    // MARK: The last text
+
+    /// Whether the app does not say what stands before the cursor, and nothing can have changed since the last text went there.
+    private func isRightBehindIt(_ spot: Spot, _ sincePress: Duration) -> Bool {
+        guard let last, !spot.place.isElsewhere(than: last.spot.place), spot.field == last.spot.field, sincePress > last.time.duration(to: .now) else { return false }
+        return switch spot.place.field {
+        case .unknown, .text(before: nil, _, _), .text(before: "", selection: "", _): true
+        default: false
+        }
+    }
+
+    /// Where a field that tells about its text has the last one now. What a terminal shows is not all to be edited.
+    private func find(in spot: Spot) -> (text: String, stretch: Range<Int>)? {
+        guard let last, !spot.place.isElsewhere(than: last.spot.place), !spot.place.isTerminal, let field = spot.field,
+              let all = reader.counted(in: field), let stretch = last.stretch(in: all) else { return nil }
+        return (String(decoding: Array(all.utf16)[stretch], as: UTF16.self), stretch)
+    }
+
+    /// Deletes the last text from its end, where nobody can select it.
+    private func deletesIt(in spot: Spot) -> Bool {
+        // Claude Code shows a paste of more than 800 letters as a few words, which one Delete takes away. The next ones would take what
+        // stands before it.
+        guard let last, case .text = spot.place.field, last.text.utf16.count <= 800, !last.text.contains(where: \.isNewline) else { return false }
+        return keys.delete(last.text.count) { isStillThere(spot.place) }
+    }
+
+    // MARK: Writing
+
+    /// Nothing in here waits for anybody else, so two texts cannot get mixed up. `isReady` is asked last of all, with what is selected
+    /// by then.
+    private func write(_ text: String, meantFor place: Place?, _ keyboard: Keyboard, when isReady: (Range<Int>?) -> Bool = { _ in true },
+                       orElse error: DeskError = .lastNotFound) throws {
         var spot = try target(for: text, meantFor: place)
         // Where macOS lets no letters through, they are lost without a word. That nobody takes a paste is noticed.
         let mayType = keyboard.isPlain && spot.reach == .everything
@@ -88,21 +159,29 @@ public actor Desk {
             // What lies on the clipboard can take a moment to read, and the keyboard can be somewhere else by now.
             spot = try target(for: text, meantFor: place)
         }
+        guard isReady(spot.caret) else { throw leave(text, error) }
+        let around = around(spot)
         guard isTyped ? type(text, in: spot, keyboard) : paste(text, in: spot, keyboard) else {
             throw leave(text, spot.reach == .everything ? .notTaken(by: spot.place.app) : .notAllowed(in: spot.place.app))
         }
-        last = (spot, text, .now)
+        last = LastText(text: text, spot: spot, around: around)
     }
 
-    /// What the field holds now that the last text went into, also when something else has the keyboard. Nil where the app does not say.
-    public func textNow() -> String? {
-        last.flatMap { $0.spot.place.isTerminal ? nil : $0.spot.field }.flatMap(read)
+    /// What the field holds on both sides of the cursor. In an empty one only the hint that explains it, and that goes away.
+    private func around(_ spot: Spot) -> (before: String, after: String)? {
+        if spot.place.field == .text(before: "", selection: "", after: "") { return ("", "") }
+        guard let field = spot.field, let caret = spot.caret, let all = reader.counted(in: field).map({ Array($0.utf16) }),
+              caret.upperBound <= all.count else { return nil }
+        return (String(decoding: all[..<caret.lowerBound], as: UTF16.self), String(decoding: all[caret.upperBound...], as: UTF16.self))
     }
 
-    // MARK: Writing
+    private func isStillThere(_ place: Place) -> Bool {
+        let now = reader.look().place
+        return !now.isElsewhere(than: place) && now.field != .password
+    }
 
     private func target(for text: String, meantFor place: Place?) throws -> Spot {
-        let spot = look()
+        let spot = reader.look()
         if let place, spot.place.isElsewhere(than: place) { throw leave(text, .elsewhere) }
         switch spot.place.field {
         case .password: throw leave(text, .password)
@@ -136,14 +215,16 @@ public actor Desk {
     }
 
     private func type(_ text: String, in spot: Spot, _ keyboard: Keyboard) -> Bool {
-        let place = spot.place, isAllTyped = keys.type(text, newLine: { newLine(in: place, keyboard) }, while: {
-            let now = look().place
-            return !now.isElsewhere(than: place) && now.field != .password
-        })
+        let place = spot.place, isAllTyped = keys.type(text, newLine: { newLine(in: place, keyboard) }, while: { isStillThere(place) })
         // A field that says nothing, or that it is empty, is believed.
         guard isAllTyped, case .text(let before?, let selection, _) = place.field, !before.isEmpty || !selection.isEmpty else { return isAllTyped }
+        return happens { reader.look().place.field != place.field }
+    }
+
+    /// An app gets to a key when it has time.
+    private func happens(_ isDone: () -> Bool) -> Bool {
         for _ in 0..<50 {
-            if look().place.field != place.field { return true }
+            if isDone() { return true }
             usleep(UInt32(patience * 10_000))
         }
         return false
