@@ -5,9 +5,9 @@ import Testing
     /// The words in here that the dictionary of macOS does not know. It is a program of its own, and on a busy machine it does not always
     /// answer.
     private static let unknown: Set = [
-        "Bolarson", "Cogney", "Cogni", "Kiro", "Larson", "Ngayan", "Ortega", "Quynh", "Supabase", "Superbase", "bo", "bolarson", "cogne", "cognee", "cogney", "cogni",
-        "friday", "kevin", "kiro", "koma", "larsen", "larson", "marisol", "ngayan", "nguyen", "ortega", "paradef", "paradev", "quinn", "quynh", "supabase", "superbase",
-        "thursday", "vexo",
+        "Bolarson", "Cogney", "Cogni", "Kiro", "Larson", "Ngayan", "Ortega", "Peradiv", "Quynh", "Supabase", "Superbase", "bo", "bolarson", "cogne", "cognee", "cogney",
+        "cogni", "friday", "kevin", "kiro", "koma", "kumar", "kors", "larsen", "larson", "marisol", "ngayan", "nguyen", "ortega", "paradef", "paradev", "peradiv", "quinn",
+        "quynh", "secton", "supabase", "superbase", "swiftui", "thursday", "tuesday", "vercel", "vexo",
     ]
     static let isKnown: @Sendable (String) -> Bool = { !unknown.contains($0) }
     private let names = SoundAlikes(["Cognee", "Paradev", "Clear Dive", "Granola", "Nguyen", "Bo Larsen", "Supabase", "Quynh", "Marisol", "Svelte", "Vexo", "Notion"], isKnown: isKnown)
