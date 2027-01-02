@@ -50,4 +50,16 @@ private final class Pretend: LargeHearing {
         large.isBroken.withLock { $0 = true }
         #expect(try await ears.read([]) == "small")
     }
+
+    /// Other apps have the small one themselves.
+    @Test func othersGetOnlyTheLargeOne() async throws {
+        let large = Pretend("large"), ears = BestEars(small: Pretend("small"), large: large)
+        #expect(await ears.readLarge([]) == nil)
+        try await ears.load(from: folder) { _ in }
+        #expect(await ears.readLarge([]) == "large")
+        large.isBroken.withLock { $0 = true }
+        #expect(await ears.readLarge([]) == nil)
+        await ears.rest()
+        #expect(await ears.readLarge([]) == nil)
+    }
 }

@@ -7,9 +7,12 @@ import DictationKit
 @MainActor
 final class Dictating {
     let archive = Archive(), learner = Learner()
+    private static let ears = bestEars()
+    /// Other apps of this person may ask the large model too, while nobody dictates.
+    private var port: EarsPort?
     private let listener = {
         var parts = Listener.Parts()
-        parts.ears = bestEars()
+        parts.ears = ears
         return Listener(parts: parts)
     }()
     private let bar: Bar, session: Session, watch: KeyWatch
@@ -158,6 +161,7 @@ final class Dictating {
         }
         slow.cancel()
         session.isGettingReady = false
+        port = EarsPort { [bar] in switch await bar.model.state { case .listening, .working: nil; default: await (Self.ears as? BestEars)?.readLarge($0) } }
     }
 
     /// Only while the bar has nothing else to say.
