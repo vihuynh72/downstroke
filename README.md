@@ -34,7 +34,7 @@ This builds the app, signs it with your Apple Development identity if you have o
 
 ## On the iPhone
 
-A keyboard with a Talk button above the letters. One tap to talk, one when you are done, and the text stands at the cursor, in the app you are in. Speech is turned into text on the iPhone.
+A keyboard with a Talk button above the letters. One tap to talk, one when you are done, and the text stands at the cursor, in the app you are in. Speech is turned into text on the iPhone, or on your own Mac.
 
 Every key has the size and the place that it has on the English keyboard of iOS, and slips are put right when a word is over. Delete right after that brings back what you have typed.
 
@@ -46,6 +46,8 @@ iPhone/install.sh keep   # and renews it by itself
 ```
 
 A free Apple account in Xcode is enough. What it signs works for seven days, so `keep` installs it again every few days, whenever this Mac is on and the iPhone is in the same Wi-Fi. Then open Downstroke on the iPhone, which says what to switch on.
+
+When Downstroke runs on this Mac too, `install.sh` pairs the two, and the large speech model of the Mac writes what you say on the iPhone, at home and in any other network. They find each other through the free public servers of [iroh](https://www.iroh.computer), which see the addresses of both but cannot read what goes between them, and the Mac answers only your iPhone and keeps nothing. When the Mac is off or too slow, the text comes from the iPhone as before.
 
 ## The parts
 

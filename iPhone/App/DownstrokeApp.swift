@@ -56,6 +56,7 @@ private struct SetUp: View {
                         }
                     }
                     .onChange(of: settings) { Line.settings = settings }
+                    if let helped = recorder.macHelped { Text(helped == .distantPast ? "Your Mac was not there" : "Your Mac helps: last text \(helped.formatted(.relative(presentation: .named)))").font(.system(size: 17)).foregroundStyle(muted) }
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     label("globe", "Try it", "Tap here, hold the globe and choose Downstroke", isDone: false)
