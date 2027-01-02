@@ -56,7 +56,9 @@ private struct SetUp: View {
                         }
                     }
                     .onChange(of: settings) { Line.settings = settings }
-                    if let helped = recorder.macHelped { Text(helped == .distantPast ? "Your Mac was not there" : "Your Mac helps: last text \(helped.formatted(.relative(presentation: .named)))").font(.system(size: 17)).foregroundStyle(muted) }
+                    if let isThere = recorder.isMacThere {
+                        label("desktopcomputer", isThere ? "Your Mac helps" : "Your Mac is not there", isThere ? "It hears better than this iPhone, so it writes down what you say" : "Until it is, this iPhone hears alone", isDone: isThere)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     label("globe", "Try it", "Tap here, hold the globe and choose Downstroke", isDone: false)
@@ -73,6 +75,7 @@ private struct SetUp: View {
             // Everything is ready, so the next thing is to talk.
             if phase == .active, mayListen, hasKeyboard, recorder.said == nil { isTrying = true }
         }
+        .task(id: phase) { if phase == .active, mayListen { await recorder.greetMac() } }
         // Somebody who talks wants to see how to get back, and no keyboard over it.
         .onChange(of: recorder.said?.id) { if recorder.said != nil { isTrying = false } }
     }
