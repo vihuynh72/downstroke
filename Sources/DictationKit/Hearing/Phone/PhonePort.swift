@@ -38,15 +38,16 @@ public actor PhonePort {
         Task {
             while let incoming = await endpoint.acceptNext() {
                 // Somebody who is slow to say who they are keeps nobody else waiting.
-                Task { if let connection = try? await incoming.accept().connect() { take(connection) } }
+                Task { if let connection = try? await incoming.accept().connect() { await take(connection) } }
             }
         }
     }
 
     public func close() async { try? await endpoint?.close() }
 
-    private func take(_ connection: Connection) {
-        guard connection.remoteId() == phone else { return Self.end(connection) }
+    private func take(_ connection: Connection) async {
+        // This waits for the first sound. An iPhone that only looks whether this Mac is there loads no model, and takes nobody's place.
+        guard connection.remoteId() == phone, let stream = try? await connection.acceptBi() else { return Self.end(connection) }
         // It records one thing at a time, so it has given up the last one.
         let last = talk
         talk = (connection, Task {
@@ -54,7 +55,7 @@ public actor PhonePort {
                 Self.end(last.connection)
                 await last.task.value
             }
-            try? await answer(connection)
+            try? await answer(connection, stream)
             Self.end(connection)
         })
     }
@@ -62,9 +63,8 @@ public actor PhonePort {
     private static func end(_ connection: Connection) { try? connection.close(errorCode: 0, reason: Data()) }
 
     /// The listener cuts, reads and joins it while the person talks, like what this Mac hears itself.
-    private func answer(_ connection: Connection) async throws {
-        // This waits for the first sound. An iPhone that only looks whether this Mac is there loads no model.
-        let stream = try await connection.acceptBi(), sound = stream.recv(), tape = Tape()
+    private func answer(_ connection: Connection, _ stream: BiStream) async throws {
+        let sound = stream.recv(), tape = Tape()
         var parts = Listener.Parts()
         (parts.ears, parts.source, parts.mayListen, parts.modelStays) = (Asked(read: read), { hears, _ in tape.connect(hears) }, { true }, .seconds(60))
         let listener = Listener(parts: parts)

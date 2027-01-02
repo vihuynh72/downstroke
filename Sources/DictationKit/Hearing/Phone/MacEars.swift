@@ -2,6 +2,27 @@ import Foundation
 import IrohLib
 import Synchronization
 
+/// The way to the person's own Mac. It stays open as long as the app runs, because finding it anew takes seconds in a mobile network.
+public actor MacLine {
+    private let options: EndpointOptions, mac: EndpointAddr
+    private var endpoint: Task<Endpoint, any Error>?
+
+    public init(_ options: EndpointOptions, mac: EndpointAddr) { (self.options, self.mac) = (options, mac) }
+
+    /// While an app sleeps, iOS can take its sockets, and the network can be another one.
+    public func wake() async { await (try? endpoint?.value)?.networkChange() }
+
+    func connect() async throws -> Connection {
+        let opening = endpoint ?? Task { [options] in try await Endpoint.bind(options: options) }
+        endpoint = opening
+        do { _ = try await opening.value } catch {
+            endpoint = nil
+            throw error
+        }
+        return try await opening.value.connect(addr: mac, alpn: MacEars.alpn)
+    }
+}
+
 /// The speech model of the person's own Mac, asked from the iPhone, for one recording. The two find each other by their public keys, in
 /// any network, and nobody between them can read what they say.
 ///
@@ -17,21 +38,20 @@ public final class MacEars: Sendable {
     private final class Stands: Sendable { let yet = Mutex(false) }
 
     /// Connects at once, so that the Mac is there when they are done. Until then the sound waits here.
-    public init(_ options: EndpointOptions, mac: EndpointAddr) {
+    public init(_ line: MacLine) {
         let (pieces, sound) = AsyncStream<Data>.makeStream(), (answers, answer) = AsyncStream<String>.makeStream(), stands = Stands()
         (self.sound, self.answers, self.answer, self.stands) = (sound, answers, answer, stands)
         asking = Task {
             defer { answer.finish() }
-            guard let endpoint = try? await Endpoint.bind(options: options) else { return }
+            guard let connection = try? await line.connect() else { return }
+            let end: @Sendable () -> Void = { try? connection.close(errorCode: 0, reason: Data()) }
+            defer { end() }
             // Iroh does not notice that a task is cancelled, but it does notice this.
             await withTaskCancellationHandler {
-                guard let connection = try? await endpoint.connect(addr: mac, alpn: Self.alpn) else { return }
                 stands.yet.withLock { $0 = true }
                 // A Mac that cannot right now sends nothing, and a stream that breaks off looks the same.
                 if let text = try? await Self.text(of: pieces, over: connection), !text.isEmpty { answer.yield(text) }
-            } onCancel: { Task { try? await endpoint.close() } }
-            answer.finish()
-            try? await endpoint.close()
+            } onCancel: { end() }
         }
     }
 

@@ -22,8 +22,10 @@ import Testing
         return (port, await port.endpoint.map { EndpointAddr(id: $0.id(), relayUrl: nil, addresses: $0.boundSockets()) })
     }
 
+    private func line(to address: EndpointAddr?, as key: SecretKey? = nil) throws -> MacLine { try MacLine(Self.options(key ?? phone), mac: #require(address)) }
+
     private func call(_ address: EndpointAddr?, as key: SecretKey? = nil) throws -> MacEars {
-        try MacEars(Self.options(key ?? phone), mac: #require(address))
+        try MacEars(line(to: address, as: key))
     }
 
     /// Ten syllables a second, in pieces that end in the middle of a number.
@@ -52,19 +54,20 @@ import Testing
             return await Self.count(sound)
         }
         // Somebody who only looks whether the Mac is there loads nothing.
-        let hello = try call(address)
+        let line = try line(to: address), hello = MacEars(line)
         #expect(await hello.isThere())
         try await Task.sleep(for: .milliseconds(200))
         hello.drop()
         #expect(asked.withLock { $0.isEmpty })
-        let ears = try call(address)
+        let ears = MacEars(line)
         talk(1, to: ears)
         for _ in 0..<100 where !isReady() { try await Task.sleep(for: .milliseconds(20)) }
         #expect(isReady())
         talk(2, to: ears)
         #expect(await ears.text(within: .seconds(5)) == "30")
-        // The next one is another connection.
-        let next = try call(address)
+        // The next one goes over the same line, also after the app has slept.
+        await line.wake()
+        let next = MacEars(line)
         talk(1, to: next)
         #expect(await next.text(within: .seconds(5)) == "10")
         let id = await port.endpoint?.id().description
@@ -130,10 +133,10 @@ import Testing
 
         // Whoever throws a recording away and begins anew gets only the new one.
         let (again, second) = try await mac(read: Self.count)
-        let thrown = try call(second)
+        let line = try line(to: second), thrown = MacEars(line)
         talk(2, to: thrown)
         thrown.drop()
-        let next = try call(second)
+        let next = MacEars(line)
         talk(1, to: next)
         #expect(await next.text(within: .seconds(5)) == "10")
         await again.close()

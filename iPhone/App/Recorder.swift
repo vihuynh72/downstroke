@@ -66,7 +66,7 @@ final class Recorder {
         }
         mac?.ears.drop()
         hello?.drop()
-        mac = MacEars.own().map { ($0, .now, ask.before) }
+        mac = MacLine.own.map { (MacEars($0), .now, ask.before) }
         closeLater()
     }
 
@@ -75,7 +75,10 @@ final class Recorder {
     func greetMac() async {
         // The keyboard can have opened the app to talk.
         try? await Task.sleep(for: .seconds(1))
-        guard !Task.isCancelled, said == nil, hello == nil, let mac = MacEars.own() else { return }
+        guard !Task.isCancelled, said == nil, hello == nil, let line = MacLine.own else { return }
+        await line.wake()
+        guard said == nil, hello == nil else { return }
+        let mac = MacEars(line)
         hello = mac
         let isThere = await mac.isThere()
         mac.drop()
