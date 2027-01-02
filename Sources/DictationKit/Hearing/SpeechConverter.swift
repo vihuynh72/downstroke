@@ -14,11 +14,13 @@ public final class SpeechConverter: @unchecked Sendable {
         if converter?.inputFormat != from { converter = AVAudioConverter(from: from, to: Self.format) }
         let capacity = AVAudioFrameCount(Double(samples.count) * Self.format.sampleRate / rate) + 256
         guard let converter, let output = AVAudioPCMBuffer(pcmFormat: Self.format, frameCapacity: capacity) else { return [] }
-        var unread: AVAudioPCMBuffer? = Self.buffer(of: samples, in: from)
-        converter.convert(to: output, error: nil) { _, status in
-            defer { unread = nil }
-            status.pointee = unread == nil ? .noDataNow : .haveData
-            return unread
+        var used = 0
+        // It loses a part of what it gets beyond what it asks for.
+        converter.convert(to: output, error: nil) { wanted, status in
+            let next = Array(samples.dropFirst(used).prefix(Int(wanted)))
+            used += next.count
+            status.pointee = next.isEmpty ? .noDataNow : .haveData
+            return next.isEmpty ? nil : Self.buffer(of: next, in: from)
         }
         return Array(UnsafeBufferPointer(start: output.floatChannelData![0], count: Int(output.frameLength)))
     }
