@@ -15,7 +15,7 @@ final class Memory: UserDefaults {
 
 extension Settings.Mac {
     /// A Mac on which nothing is and nothing happens. The real one would change the login items and read the real history.
-    static let empty = Settings.Mac(willow: URL(filePath: "/nowhere"), hasWillow: { false }, closeWillow: {}, clearDive: URL(filePath: "/nowhere"), microphones: { [] }, opensAtLogin: { false }, openAtLogin: { _ in }, show: { _ in },
+    static let empty = Settings.Mac(willow: URL(filePath: "/nowhere"), clearDive: URL(filePath: "/nowhere"), microphones: { [] }, opensAtLogin: { false }, openAtLogin: { _ in }, show: { _ in },
                                     trash: { _ in throw CocoaError(.featureUnsupported) })
 }
 
@@ -52,24 +52,6 @@ extension Settings.Mac {
         #expect(try line("Mute").end == .isOn(false) && defaults.object(forKey: "mutesOtherSound") as? Bool == false)
         try line("Mute").act()
         #expect(try line("Mute").end == .isOn(true))
-    }
-
-    /// Whoever has chosen this app instead of Willow Voice in the bar can go back here.
-    @Test func onlySomebodyWhoHasWillowVoiceIsAskedWhetherItCloses() throws {
-        var closed = 0
-        defaults.set(true, forKey: "closesWillow")
-        mac.hasWillow = { true }
-        mac.closeWillow = { closed += 1 }
-        settings.go(to: .all)
-        #expect(try line("Close Willow Voice").end == .isOn(true))
-        try line("Close Willow Voice").act()
-        #expect(try line("Close Willow Voice").end == .isOn(false) && !defaults.bool(forKey: "closesWillow") && closed == 0)
-        // It may be open while somebody switches it on.
-        try line("Close Willow Voice").act()
-        #expect(try line("Close Willow Voice").end == .isOn(true) && defaults.bool(forKey: "closesWillow") && closed == 1)
-        let other = Settings(archive: archive, folder: ours, defaults: defaults, mac: .empty)
-        other.go(to: .all)
-        #expect(!other.lines.contains { $0.name.contains("Willow") })
     }
 
     @Test func itOpensAtLoginOnlyWhenMacOSSaysSo() throws {

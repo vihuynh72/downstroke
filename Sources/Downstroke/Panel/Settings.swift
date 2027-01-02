@@ -35,10 +35,7 @@ final class Settings {
 
     /// What lies outside of the app. Tests bring their own.
     struct Mac {
-        private static let willowVoice = "com.seewillow.WillowMac"
-        var willow = URL.applicationSupportDirectory.appending(path: willowVoice)
-        var hasWillow = { NSWorkspace.shared.urlForApplication(withBundleIdentifier: willowVoice) != nil }
-        var closeWillow = { NSRunningApplication.runningApplications(withBundleIdentifier: willowVoice).forEach { $0.terminate() } }
+        var willow = URL.applicationSupportDirectory.appending(path: "com.seewillow.WillowMac")
         var clearDive = URL.applicationSupportDirectory.appending(path: "Clear Dive")
         var microphones = { InputDevice.all }
         var opensAtLogin = { SMAppService.mainApp.status == .enabled }
@@ -46,9 +43,6 @@ final class Settings {
         var show: (URL) -> Void = { NSWorkspace.shared.open($0) }
         var trash: @Sendable (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     }
-
-    /// Whether Willow Voice is closed whenever it opens. The bar sets it too, for somebody who takes this app instead.
-    static let closesWillow = "closesWillow"
 
     /// Nil while the panel shows the texts.
     private(set) var page: Page?
@@ -62,8 +56,6 @@ final class Settings {
     private var isMuting = true
     private var isChiming = true
     private var isOpening = false
-    /// Nil for somebody who does not have it.
-    private var isClosingWillow: Bool?
     private var microphone: String?
     private var microphones: [InputDevice] = []
     private var count = 0
@@ -154,7 +146,6 @@ final class Settings {
     private func look() {
         (isMuting, isOpening) = (defaults.object(forKey: Hush.setting) as? Bool ?? true, mac.opensAtLogin())
         isChiming = Chime.isWanted(in: defaults)
-        isClosingWillow = mac.hasWillow() ? defaults.bool(forKey: Self.closesWillow) : nil
         (microphone, microphones) = (defaults.string(forKey: InputDevice.setting), mac.microphones())
         names.begin()
     }
@@ -176,13 +167,6 @@ final class Settings {
             Line(icon: "bell", name: "Chime when it starts and stops", end: .isOn(isChiming)) { self.set(!self.isChiming, Chime.setting) },
             Line(icon: "sunrise", name: "Open at login", end: .isOn(isOpening), act: openAtLogin),
         ]
-        if let isClosingWillow {
-            lines.append(Line(icon: "xmark.circle", name: "Close Willow Voice when it opens", end: .isOn(isClosingWillow)) {
-                self.set(!isClosingWillow, Self.closesWillow)
-                // It may be open right now, and then both would write the same text.
-                if !isClosingWillow { self.mac.closeWillow() }
-            })
-        }
         return lines + [
             Line(icon: "mic", name: "Microphone", value: microphones.first { $0.uid == microphone }?.name ?? "Automatic", end: .page(.microphones)) { self.go(to: .microphones) },
             Line(icon: "character.book.closed", name: "Names", value: names.count.formatted(), end: .page(.names), isApart: true) { self.go(to: .names) },
