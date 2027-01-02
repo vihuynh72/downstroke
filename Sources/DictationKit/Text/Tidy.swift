@@ -48,7 +48,7 @@ public actor Tidy {
 
     private func tidied(_ text: String, until end: ContinuousClock.Instant?) async -> String {
         var tidy = ""
-        for piece in SpokenCorrections.pieces(of: Stumbles.removed(from: text)) {
+        for piece in SpokenCorrections.pieces(of: Stumbles.removed(from: Fillers.removed(from: text))) {
             guard piece.mayBeWrong else { tidy += piece.text; continue }
             // The model does not care for the space behind it.
             let space = String(piece.text.reversed().prefix(while: \.isWhitespace).reversed()), said = String(piece.text.dropLast(space.count))

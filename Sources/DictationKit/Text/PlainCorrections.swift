@@ -58,7 +58,7 @@ enum PlainCorrections {
         return days.contains(word) ? .day : months.contains(word) ? .month : nil
     }
 
-    private static let numbers: Set = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+    static let numbers: Set = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
                                        "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred"]
     private static let days: Set = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "today", "tomorrow", "yesterday"]
     private static let months: Set = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
