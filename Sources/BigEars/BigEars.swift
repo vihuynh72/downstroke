@@ -15,14 +15,20 @@ public actor BigEars: LargeHearing {
                                          sha256: "b7e0115308c1599174823c97ed4732fb8fcf77585a681a57b96031ff02e67991")
 
     private let gpuCode: URL
+    /// How long it keeps its 1.8 GB of memory after the last use.
+    private let stays: Duration
     private var transcriber: Transcriber?
+    private var resting: Task<Void, Never>?
+    /// Where it was loaded from the last time.
+    private var home: URL?
+    var isLoaded: Bool { transcriber != nil }
 
     /// Whoever waits for the GPU keeps a thread busy, and Swift has only few.
     private let queue = DispatchSerialQueue(label: "BigEars", qos: .userInitiated)
     public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     /// `gpuCode` is the library of MLX that belongs to the version of mlx-swift in `Package.swift`.
-    public init(gpuCode: URL) { self.gpuCode = gpuCode }
+    public init(gpuCode: URL, stays: Duration = .seconds(60)) { (self.gpuCode, self.stays) = (gpuCode, stays) }
 
     /// Whether nothing has to be downloaded any more.
     public nonisolated func isThere(in folder: URL) -> Bool {
@@ -30,7 +36,7 @@ public actor BigEars: LargeHearing {
     }
 
     public func load(from folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
-        guard transcriber == nil else { return }
+        guard transcriber == nil else { return restLater() }
         let home = folder.appending(path: "cohere-transcribe-2.0-4bit"), files = [Self.words, Self.weights]
         if files.allSatisfy({ $0.isThere(in: home) }) {
             if (try? open(home)) != nil { return }
@@ -54,18 +60,26 @@ public actor BigEars: LargeHearing {
         GPU.metallib = gpuCode
         // What it has used lies ready for the next time. Without a limit that is gigabytes after a few minutes of talk.
         Memory.cacheLimit = 256 << 20
+        let isFirst = self.home == nil
         transcriber = try withError {
             let transcriber = try Transcriber(weights: Self.weights.place(in: home), words: Self.words.place(in: home))
-            // The first time the GPU code is put together, which would otherwise happen while somebody waits.
-            for seconds in [1, 10] { _ = try transcriber.write([Float](repeating: 0, count: seconds * VoiceMeter.sampleRate)) }
+            // This brings the weights into memory. The first time the GPU code is put together too, which would otherwise happen while
+            // somebody waits.
+            for seconds in isFirst ? [1, 10] : [1] { _ = try transcriber.write([Float](repeating: 0, count: seconds * VoiceMeter.sampleRate)) }
             return transcriber
         }
+        self.home = home
+        restLater()
         // The first time it takes a third of a second.
-        Task.detached { _ = VoiceFinder.voice(in: []) }
+        if isFirst { Task.detached { _ = VoiceFinder.voice(in: []) } }
     }
 
+    /// Nothing in here waits for anybody else, so it never rests between two pieces.
     public func read(_ sound: [Float]) async throws -> String {
-        try Cut.pieces(of: sound).map { try said(in: Array(sound[$0])) }.filter { !$0.isEmpty }.joined(separator: " ")
+        defer { restLater() }
+        // Whoever was silent for so long has lost nothing.
+        if transcriber == nil, let home { try open(home) }
+        return try Cut.pieces(of: sound).map { try said(in: Array(sound[$0])) }.filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     private func said(in sound: [Float]) throws -> String {
@@ -87,6 +101,14 @@ public actor BigEars: LargeHearing {
     private func write(_ sound: [Float]) throws -> (text: String, silence: Float) {
         guard let transcriber else { throw HearingError("The speech model is not loaded") }
         return try withError { try transcriber.write(sound) }
+    }
+
+    private func restLater() {
+        resting?.cancel()
+        resting = Task {
+            try? await Task.sleep(for: stays)
+            if !Task.isCancelled { rest() }
+        }
     }
 
     public func rest() {

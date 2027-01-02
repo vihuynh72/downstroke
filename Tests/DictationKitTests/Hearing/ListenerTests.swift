@@ -78,6 +78,9 @@ private actor Singer: Hearing {
 
     func rest() { isLoaded = false }
 
+    /// From now on loading takes until `release` again.
+    func hold() { isHeld = true }
+
     func release(trouble: String? = nil) {
         (isHeld, self.trouble) = (false, trouble)
         held.forEach { $0.resume() }
@@ -233,6 +236,39 @@ private actor Singer: Hearing {
         tape.play(0.2, loud: false)
         #expect(await listener.finish().text == "la la")
         #expect(await soon { await !singer.isLoaded })
+    }
+
+    /// The large one goes by itself a minute after its last use.
+    @Test func aModelThatHasGoneComesBackWithTheKeyAndNoWordIsLost() async throws {
+        let tape = Tape(), singer = Singer(), listener = listener(tape, singer)
+        try await listener.load()
+        await singer.rest()
+        await singer.hold()
+        try await listener.begin()
+        #expect(await soon { await singer.loads == 2 })
+        // Two words with a pause in which it would be read, all before the model is there.
+        for _ in 0..<2 {
+            tape.play(0.2, loud: true)
+            tape.play(0.3, loud: false)
+        }
+        let heard = Task { await listener.finish() }
+        #expect(await soon { !tape.isOpen })
+        #expect(await singer.reads.isEmpty)
+        await singer.release()
+        #expect(await heard.value.text == "la la la la")
+        #expect(await singer.loads == 2)
+    }
+
+    /// So it does not go in the middle of a dictation, however long that is, and however long nobody says a word.
+    @Test func aDictationUsesTheModelAtLeastOnceAMinute() async throws {
+        let tape = Tape(), singer = Singer(), listener = listener(tape, singer)
+        try await listener.begin()
+        for isLoud in [true, true, true, false, false, false, false, true] {
+            let before = await singer.reads.count
+            tape.play(50, loud: isLoud)
+            #expect(await soon { await singer.reads.count > before })
+        }
+        #expect(await listener.finish().problem == nil)
     }
 
     /// When the key goes up, only what came after the last cut is left.

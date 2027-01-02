@@ -28,7 +28,8 @@ public actor Listener {
             Microphone(onAudio: $0, onFailure: $1)
         }
         /// How long the model stays in memory after the last dictation. macOS deletes its prepared files when the disk gets full, and
-        /// without them loading it again takes 5 to 20 seconds instead of a fifth of one.
+        /// without them loading it again takes 5 to 20 seconds instead of a fifth of one. The large model has no such files, and goes
+        /// sooner by itself.
         public var modelStays = Duration.seconds(86_400)
 
         public init() {}
@@ -94,6 +95,13 @@ public actor Listener {
     public func begin(onLoss: @escaping @Sendable (String) -> Void = { _ in }) async throws -> Bool {
         drop()
         resting?.cancel()
+        // A model can have gone by itself since the last time. Then it comes back now, and whatever is read waits for that.
+        if let before = loading {
+            loading = Task { [parts] in
+                try await before.value
+                try await parts.ears.load(from: parts.models) { _ in }
+            }
+        }
         Task { try? await load() }
 
         let (audio, feed) = Audio.makeStream(), converter = SpeechConverter()
