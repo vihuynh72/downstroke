@@ -52,6 +52,23 @@ TEAM=$(security find-certificate -c "Apple Development" -p | openssl x509 -noout
 mkdir -p Keyboard/Own
 cp "$HOME/Library/Application Support/Downstroke/words.txt" Keyboard/Own/ 2>/dev/null || true
 
+# The iPhone and the Downstroke of this Mac find each other by their public keys. The secret one of the iPhone is made once, and is never shown.
+MAC="$HOME/Library/Application Support/Downstroke"
+if [ -d "$MAC" ]; then
+    xcrun swift - Keyboard/Own/phone-key.txt >"$MAC/iphone.txt" <<'SWIFT'
+import CryptoKit
+import Foundation
+let place = CommandLine.arguments.last!, old = (try? String(contentsOfFile: place, encoding: .utf8)).flatMap { Data(base64Encoded: $0) }
+let key = try old.map { try Curve25519.Signing.PrivateKey(rawRepresentation: $0) } ?? .init()
+if old == nil, !FileManager.default.createFile(atPath: place, contents: key.rawRepresentation.base64EncodedData(), attributes: [.posixPermissions: 0o600]) { exit(1) }
+print(key.publicKey.rawRepresentation.map { String(format: "%02x", $0) }.joined())
+SWIFT
+    [ -s "$MAC/mac.txt" ] || pgrep -qx Downstroke || open -g -a Downstroke || true
+    notifyutil -p dev.vihuynh72.downstroke.paired
+    for _ in {1..100}; do [ ! -s "$MAC/mac.txt" ] || break; sleep 0.1; done
+    cp "$MAC/mac.txt" Keyboard/Own/ 2>/dev/null || echo "Downstroke on this Mac does not answer, so the iPhone listens without it. Open it and run this again." >&2
+fi
+
 # Xcode keeps a signature until it ends. In an empty folder it finds none, and asks Apple for a new one.
 if [ "$(left)" -lt 144 ]; then rm -rf "$WORK/profiles"; fi
 mkdir -p "$WORK/profiles"
