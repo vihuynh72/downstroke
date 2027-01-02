@@ -43,7 +43,11 @@ final class Bar {
     }
 
     private func feel() {
-        guard model.state.takesClicks, picture.isVisible else { return touch.orderOut(nil) }
+        guard model.state.takesClicks, picture.isVisible else {
+            // The bar changes its size with every picture while somebody talks, and macOS works hard to take away what is gone already.
+            if touch.isVisible { touch.orderOut(nil) }
+            return
+        }
         touch.setFrame(NSRect(x: picture.frame.midX - size.width / 2, y: picture.frame.midY - size.height / 2, width: size.width, height: size.height), display: false)
         touch.orderFrontRegardless()
     }

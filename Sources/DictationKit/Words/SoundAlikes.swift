@@ -132,7 +132,10 @@ public struct SoundAlikes: Sendable {
     }
 
     static func letters(_ text: String) -> String {
-        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).replacing("đ", with: "d").filter { $0.isLetter || $0.isNumber }
+        // Folding takes long, and plain letters do not need it.
+        let small = text.utf8.allSatisfy { $0 < 128 } ? text.lowercased()
+            : text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).replacing("đ", with: "d")
+        return small.filter { $0.isLetter || $0.isNumber }
     }
 
     /// One sign for each sound that people and recognizers can tell apart: all vowels are one, and so are d and t.
@@ -152,7 +155,7 @@ public struct SoundAlikes: Sendable {
         // "Xiomara" and "Xavier" begin like "see", and "Xcode" does not.
         if letters.first == "x", letters.dropFirst().first.map("aeiouy".contains) == true { letters = "s" + letters.dropFirst() }
         // "Raghu" and "Meghan" have a g, and "high" has none.
-        letters = letters.replacing(#/gh(?=[aeiouy])/#, with: "g")
+        if letters.contains("gh") { letters = letters.replacing(#/gh(?=[aeiouy])/#, with: "g") }
         for (written, spoken) in [("chr", "kr"), ("tch", "$"), ("sch", "$"), ("sh", "$"), ("ch", "$"), ("ph", "f"), ("gh", ""), ("ck", "k"), ("qu", "kw"), ("th", "t"),
                                   ("wh", "w"), ("x", "ks"), ("ce", "se"), ("ci", "si"), ("cy", "sy")] where letters.contains(written) {
             letters = letters.replacing(written, with: spoken)
