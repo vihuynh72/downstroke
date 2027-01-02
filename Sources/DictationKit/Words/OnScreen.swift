@@ -8,6 +8,8 @@ extension SoundAlikes {
     public static func names(in text: String) -> [String] { names(in: text, isKnown: Fit.isKnown) }
 
     static func names(in text: String, isKnown: (String) -> Bool) -> [String] {
+        // One for all lines, because each new one loads its model again.
+        let language = NLLanguageRecognizer()
         var counts: [String: Int] = [:], names: [String] = [], openers: Set<String> = [], others: Set<String> = []
         func take(_ word: String) {
             counts[word, default: 0] += 1
@@ -20,7 +22,7 @@ extension SoundAlikes {
         }
         // What the person has written themselves can have the same mistake in it.
         for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("Me: ") {
-            for part in line.split(separator: ":") where isEnglish(part) {
+            for part in line.split(separator: ":") where isEnglish(part, language) {
                 let words = part.split { !$0.isLetter && !$0.isNumber && !"-_.'’".contains($0) }.map(String.init)
                 for (i, word) in words.enumerated() {
                     let word = bare([word]).text, parts = word.split { "-_.".contains($0) }.map(String.init)
@@ -49,11 +51,11 @@ extension SoundAlikes {
     }()
 
     /// In a sentence of another language nearly every word would be a name.
-    private static func isEnglish(_ text: Substring) -> Bool {
+    private static func isEnglish(_ text: Substring, _ language: NLLanguageRecognizer) -> Bool {
         let words = text.split(separator: " ")
         // A name or a title is no sentence.
         guard words.count > 1, words.contains(where: { $0.first!.isLowercase }) else { return true }
-        let language = NLLanguageRecognizer()
+        language.reset()
         language.processString(String(text))
         return language.languageHypotheses(withMaximum: 2).allSatisfy { $0 == .english || $1 < 0.9 }
     }
