@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import BigEars
 import DictationKit
+import FarEars
 
 /// Puts the parts together, and gets everything ready that macOS has to allow first.
 @MainActor
@@ -9,7 +10,7 @@ final class Dictating {
     let archive = Archive(), learner = Learner()
     private static let ears = bestEars()
     /// Other apps of this person may ask the large model too, while nobody dictates.
-    private var port: EarsPort?
+    private var port: EarsPort?, phone: PhonePort?
     private let listener = {
         var parts = Listener.Parts()
         parts.ears = ears
@@ -161,7 +162,8 @@ final class Dictating {
         }
         slow.cancel()
         session.isGettingReady = false
-        port = EarsPort { [bar] in switch await bar.model.state { case .listening, .working: nil; default: await (Self.ears as? BestEars)?.readLarge($0) } }
+        let read: @Sendable ([Float]) async -> String? = { [bar] in switch await bar.model.state { case .listening, .working: nil; default: await (Self.ears as? BestEars)?.readLarge($0) } }
+        (port, phone) = (EarsPort(read: read), PhonePort(read: read))
     }
 
     /// Only while the bar has nothing else to say.
