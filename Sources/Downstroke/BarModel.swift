@@ -24,37 +24,8 @@ final class BarModel {
         }
     }
 
-    private(set) var line = VoiceLine()
-    /// When the line was last added to, so that the newest stroke can grow.
-    private(set) var time = Date.distantPast
-    var state = State.hidden { didSet { if state != oldValue { follow(oldValue) } } }
-
-    private let meter: VoiceMeter
-    @ObservationIgnored private var writing: Task<Void, Never>?
+    var state = State.hidden
+    let meter: VoiceMeter
 
     init(meter: VoiceMeter) { self.meter = meter }
-
-    /// Writes while it listens.
-    private func follow(_ old: State) {
-        guard case .listening = state else {
-            writing?.cancel()
-            writing = nil
-            return
-        }
-        guard writing == nil else { return }
-        line = VoiceLine()
-        writing = Task { [weak self] in
-            while !Task.isCancelled, let self {
-                let now = Date.now
-                write(meter.level(at: now.timeIntervalSinceReferenceDate), at: now)
-                try? await Task.sleep(for: .seconds(1 / VoiceLine.rate))
-            }
-        }
-    }
-
-    func write(_ level: Double, at now: Date) {
-        let before = line.strokes
-        line.add(level)
-        if line.strokes != before { time = now }
-    }
 }

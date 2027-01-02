@@ -2,7 +2,6 @@ import AppKit
 import AVFoundation
 import BigEars
 import DictationKit
-import ServiceManagement
 
 /// Puts the parts together, and gets everything ready that macOS has to allow first.
 @MainActor
@@ -73,10 +72,6 @@ final class Dictating {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: nil) { _ in
             Task { await desk.wake() }
         }
-        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] in
-            guard ($0.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == Self.willow else { return }
-            Task { await self?.closeWillow() }
-        }
         Task { await getReady() }
     }
 
@@ -115,7 +110,6 @@ final class Dictating {
         bar.show(.hidden)
         // Asked now, the question does not come in the middle of the first sentence.
         _ = await AVCaptureDevice.requestAccess(for: .audio)
-        await closeWillow()
         await model
         guard isSettingUp else { return }
         session.mention("Hold fn and talk, or press it twice", sign: "mic")
@@ -146,31 +140,6 @@ final class Dictating {
     private static var whatToPress: String {
         guard #available(macOS 27.3, *) else { return "Switch Downstroke on in this list" }
         return Reach.now == .chosenApps ? "Press ⓘ beside Downstroke, then “Control Your Entire Mac”" : "Press +, choose Downstroke, then “Override System Protections”"
-    }
-
-    private static let willow = "com.seewillow.WillowMac"
-
-    /// Both would write the same text. Whoever has closed it once from here wants to have it closed, whenever it opens.
-    private func closeWillow() async {
-        func willow() -> NSRunningApplication? { .runningApplications(withBundleIdentifier: Self.willow).first }
-        if UserDefaults.standard.bool(forKey: "closesWillow") { willow()?.terminate() }
-        // For half a minute in which it can be seen.
-        var seconds = 0
-        while willow() != nil, seconds < 30 {
-            switch bar.model.state {
-            case .hidden:
-                ask("Willow Voice uses fn too. Click to use Downstroke instead", sign: "arrow.left.arrow.right") {
-                    UserDefaults.standard.set(true, forKey: "closesWillow")
-                    willow()?.terminate()
-                    // After a restart neither of them would be there.
-                    try? SMAppService.mainApp.register()
-                }
-            case .notice(_, _, isButton: true): seconds += 1
-            default: break
-            }
-            try? await Task.sleep(for: .seconds(1))
-        }
-        if case .notice(_, _, isButton: true) = bar.model.state { bar.show(.hidden) }
     }
 
     private func ask(_ words: String, sign: String, act: @escaping () -> Void) {
