@@ -51,10 +51,17 @@ import Testing
             asked.withLock { $0.append(sound.count) }
             return await Self.count(sound)
         }
+        // Somebody who only looks whether the Mac is there loads nothing.
+        let hello = try call(address)
+        #expect(await hello.isThere())
+        try await Task.sleep(for: .milliseconds(200))
+        hello.drop()
+        #expect(asked.withLock { $0.isEmpty })
         let ears = try call(address)
+        talk(1, to: ears)
         for _ in 0..<100 where !isReady() { try await Task.sleep(for: .milliseconds(20)) }
         #expect(isReady())
-        talk(3, to: ears)
+        talk(2, to: ears)
         #expect(await ears.text(within: .seconds(5)) == "30")
         // The next one is another connection.
         let next = try call(address)
@@ -93,6 +100,7 @@ import Testing
 
     @Test func nobodyWaitsForAMacThatIsNotThereOrIsSlowOrCannot() async throws {
         let gone = try call(EndpointAddr(id: SecretKey.generate().public(), relayUrl: nil, addresses: ["127.0.0.1:9"]))
+        #expect(await !gone.isThere(within: .milliseconds(300)))
         talk(1, to: gone)
         await expectNothing(from: gone, within: .milliseconds(300), after: 1)
 

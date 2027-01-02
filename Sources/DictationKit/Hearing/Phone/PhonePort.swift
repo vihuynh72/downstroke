@@ -63,13 +63,13 @@ public actor PhonePort {
 
     /// The listener cuts, reads and joins it while the person talks, like what this Mac hears itself.
     private func answer(_ connection: Connection) async throws {
-        let tape = Tape()
+        // This waits for the first sound. An iPhone that only looks whether this Mac is there loads no model.
+        let stream = try await connection.acceptBi(), sound = stream.recv(), tape = Tape()
         var parts = Listener.Parts()
         (parts.ears, parts.source, parts.mayListen, parts.modelStays) = (Asked(read: read), { hears, _ in tape.connect(hears) }, { true }, .seconds(60))
         let listener = Listener(parts: parts)
         do {
             try await listener.begin()
-            let stream = try await connection.acceptBi(), sound = stream.recv()
             var unread = Data()
             while case let piece = try await sound.read(sizeLimit: 1 << 16), !piece.isEmpty {
                 unread += piece

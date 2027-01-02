@@ -12,8 +12,9 @@ final class Recorder {
     private let engine = AVAudioEngine(), speech = Speech()
     /// The Mac of this person, which hears better than iOS, since when they talk to it, and what they have said before.
     @ObservationIgnored private var mac: (ears: MacEars, start: ContinuousClock.Instant, before: String)?
-    /// When its last text came, or the distant past when it had none.
-    private(set) var macHelped = UserDefaults.standard.object(forKey: "macHelped") as? Date { didSet { UserDefaults.standard.set(macHelped, forKey: "macHelped") } }
+    /// Whether it was there when somebody looked last. Nil while nobody knows, or when there is none.
+    private(set) var isMacThere: Bool?
+    @ObservationIgnored private var hello: MacEars?
     @ObservationIgnored private var isOpen = false
     @ObservationIgnored private var lastAsk: Line.Ask?
     @ObservationIgnored private var closing: Task<Void, Error>?
@@ -64,8 +65,23 @@ final class Recorder {
             closeLater()
         }
         mac?.ears.drop()
+        hello?.drop()
         mac = MacEars.own().map { ($0, .now, ask.before) }
         closeLater()
+    }
+
+    /// Looks whether the Mac is there as soon as the app opens. iOS then asks about the local network here, and not in the middle of
+    /// the first words.
+    func greetMac() async {
+        // The keyboard can have opened the app to talk.
+        try? await Task.sleep(for: .seconds(1))
+        guard !Task.isCancelled, said == nil, hello == nil, let mac = MacEars.own() else { return }
+        hello = mac
+        let isThere = await mac.isThere()
+        mac.drop()
+        hello = nil
+        // The question of iOS covers the app, and it looks again afterwards.
+        if !Task.isCancelled, said == nil { isMacThere = isThere }
     }
 
     /// For somebody who begins in the app. The next keyboard that opens has it.
@@ -84,7 +100,7 @@ final class Recorder {
                 // The keyboard gives up after five seconds, and would write a text that comes later a second time.
                 let better = if let mac { await mac.ears.text(within: min(.seconds(4.5), .seconds(1.5) + mac.start.duration(to: .now) / 10)) } else { String?.none }
                 guard self.said?.id == said.id else { return }
-                if mac != nil { macHelped = better == nil ? .distantPast : .now }
+                if better != nil { isMacThere = true }
                 if let mac, let better {
                     speech.stop()
                     said.words = mac.before.isEmpty ? better : mac.before + " " + better

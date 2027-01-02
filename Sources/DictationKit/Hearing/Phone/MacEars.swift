@@ -60,6 +60,12 @@ public final class MacEars: Sendable {
         return await answers.first { _ in true }
     }
 
+    /// Whether the Mac is there, for somebody who has nothing to say yet.
+    public func isThere(within limit: Duration = .seconds(8)) async -> Bool {
+        while !stands.yet.withLock({ $0 }), start.duration(to: .now) < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
+        return stands.yet.withLock { $0 }
+    }
+
     /// Nobody needs the text any more.
     public func drop() { asking.cancel() }
 }
