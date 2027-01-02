@@ -48,6 +48,9 @@ public actor BestEars: Hearing {
         return try await small.read(sound)
     }
 
+    /// What the large model hears, for other apps. Nil when it is not in memory, because they have the small one themselves.
+    public func readLarge(_ sound: [Float]) async -> String? { isLarge ? try? await large.read(sound) : nil }
+
     public func rest() async {
         isLarge = false
         await large.rest()
