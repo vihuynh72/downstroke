@@ -64,7 +64,8 @@ import Testing
         for _ in 0..<100 where !isReady() { try await Task.sleep(for: .milliseconds(20)) }
         #expect(isReady())
         talk(2, to: ears)
-        #expect(await ears.text(within: .seconds(5)) == "30")
+        let text = await ears.text(within: .seconds(5))
+        #expect(text == "30")
         // The next one goes over the same line, also after the app has slept.
         await line.wake()
         let next = MacEars(line)
@@ -97,6 +98,8 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
         try Data(phone.public().description.utf8).write(to: folder.appending(path: "iphone.txt"))
         await port.open()
+        // It may be opening already, because it looks by itself when it starts.
+        for _ in 0..<100 where await port.endpoint == nil { try await Task.sleep(for: .milliseconds(20)) }
         #expect(await port.endpoint != nil)
         await port.close()
     }
