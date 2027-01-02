@@ -32,6 +32,12 @@ Copyright Fluid Inference. [Apache License 2.0](LICENSES/Apache-2.0.txt). <https
 
 Built into the app to run the speech models.
 
+## iroh
+
+Copyright 2025 N0, INC. [Apache License 2.0](LICENSES/Apache-2.0.txt) or MIT License. <https://github.com/n0-computer/iroh-ffi>
+
+Built into both apps to connect the iPhone to the Mac. It contains the Rust libraries that its `Cargo.lock` names.
+
 ## Cohere Transcribe 2 Nano
 
 The speech model. The app downloads it at the first start; it is not part of this repository.
