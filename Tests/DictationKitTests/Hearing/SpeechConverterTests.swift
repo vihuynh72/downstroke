@@ -15,6 +15,18 @@ import Testing
         #expect(zip(out, out.dropFirst()).allSatisfy { abs($0 - $1) < 0.04 })
     }
 
+    /// Sound that had to wait comes in large pieces, and the converter takes only a few thousand samples at a time.
+    @Test(arguments: [[4257], [700, 9000, 1, 5000, 0, 4100], [32_768, 3200]]) func losesNothingOfALargePiece(sizes: [Int]) {
+        let converter = SpeechConverter(), sound = (0..<sizes.reduce(0, +)).map { Float($0 % 977) / 1_000 }
+        var out: [Float] = [], given = 0
+        for size in sizes {
+            out += converter.convert(Array(sound[given..<given + size]), from: 16_000)
+            given += size
+        }
+        #expect(out.count == sound.count)
+        #expect(out == sound)
+    }
+
     @Test func followsADeviceWithAnotherRate() {
         let converter = SpeechConverter()
         _ = converter.convert([Float](repeating: 0, count: 4800), from: 48_000)
