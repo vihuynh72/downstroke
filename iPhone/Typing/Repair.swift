@@ -3,7 +3,7 @@ import Foundation
 /// Finds the word that somebody meant whose thumbs were a little beside it.
 public enum Repair {
     /// What is never meant as it stands, though a dictionary may know it.
-    private static let always = ["i": "I", "im": "I'm", "ive": "I've", "cant": "can't", "wont": "won't", "dont": "don't"]
+    private static let always = ["i": "I", "im": "I'm", "ive": "I've", "cant": "can't", "wont": "won't", "dont": "don't", "thats": "that's", "alot": "a lot", "aswell": "as well", "infact": "in fact"]
 
     /// The word to write for `typed`. Nil when it stays. `isKnown` says whether it is in the dictionary, `guesses` come from there, the
     /// likeliest first, and `own` are the names and short forms of this person, by how they are typed.
@@ -24,13 +24,13 @@ public enum Repair {
     /// How many slips lie between two words. A key beside the right one, two letters the wrong way round and a letter too many are small ones.
     static func distance(from typed: String, to meant: String) -> Double {
         let a = Array(typed), b = Array(meant)
-        var rows = [(0...b.count).map { j in b.prefix(j).reduce(0) { $0 + missing($1) } }]
+        var rows = [(0...b.count).map { j in (0..<j).reduce(0) { $0 + missing(b, $1) } }]
         for i in 1...max(1, a.count) where !a.isEmpty {
             var row = [Double(i) * 0.7]
             for j in 1...max(1, b.count) where !b.isEmpty {
                 // A letter twice is a thumb that has hit it twice.
-                let extra = i > 1 && a[i - 1] == a[i - 2] ? 0.5 : 0.7
-                var cost = min(rows[i - 1][j] + extra, row[j - 1] + missing(b[j - 1]), rows[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : areBeside(a[i - 1], b[j - 1]) ? 0.5 : 1))
+                let extra = i > 1 && a[i - 1] == a[i - 2] ? 0.5 : i == 1 ? 0.9 : 0.7
+                var cost = min(rows[i - 1][j] + extra, row[j - 1] + missing(b, j - 1), rows[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : areBeside(a[i - 1], b[j - 1]) ? 0.5 : soundAlike(a[i - 1], b[j - 1]) ? 0.65 : 1))
                 if i > 1, j > 1, a[i - 1] == b[j - 2], a[i - 2] == b[j - 1] { cost = min(cost, rows[i - 2][j - 2] + 0.5) }
                 row.append(cost)
             }
@@ -39,7 +39,20 @@ public enum Repair {
         return rows.last!.last!
     }
 
-    private static func missing(_ letter: Character) -> Double { letter == "'" || letter == "’" ? 0.1 : letter == " " ? 0.5 : 0.7 }
+    private static func missing(_ word: [Character], _ place: Int) -> Double {
+        switch word[place] {
+        case "'", "’": 0.1
+        // Of two equal letters one is often left out, and seldom the space between two words.
+        case let letter where place > 0 && word[place - 1] == letter: 0.4
+        case " ": 0.6
+        default: 0.7
+        }
+    }
+
+    /// What people mix up when they do not know how a word is written.
+    private static func soundAlike(_ a: Character, _ b: Character) -> Bool {
+        "aeiouy".contains(a) && "aeiouy".contains(b)
+    }
 
     private static let places: [Character: (x: Double, y: Double)] = {
         var places: [Character: (x: Double, y: Double)] = [:]
