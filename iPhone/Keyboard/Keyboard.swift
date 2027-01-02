@@ -364,7 +364,7 @@ final class Keyboard: UIInputViewController {
 enum PhoneTidy {
     static func tidied(_ heard: String, names: SoundAlikes) -> String {
         Breaks.split(names.corrected(heard)).map { part in
-            SpokenCorrections.pieces(of: Stumbles.removed(from: part.text)).map { piece in
+            SpokenCorrections.pieces(of: Stumbles.removed(from: Fillers.removed(from: part.text))).map { piece in
                 guard piece.mayBeWrong, let plain = PlainCorrections.carriedOut(piece.text.trimmingCharacters(in: .whitespaces)) else { return piece.text }
                 return plain + piece.text.reversed().prefix(while: \.isWhitespace).reversed()
             }.joined() + part.end
