@@ -27,6 +27,8 @@ final class KeyboardModel {
     /// What was understood so far.
     var words = ""
     var canUndo = false
+    /// Shown for a moment where "Talk" stands.
+    var learned: String?
     var showsGlobe = true
     var page = Board.Page.letters { didSet { if page == .emoji, oldValue != .emoji { sortEmoji() } } }
     var shift = Board.Shift.off
@@ -89,7 +91,7 @@ struct KeyboardView: View {
                     if case .trouble(let why) = model.state {
                         Text(why).font(.system(size: 15)).lineLimit(2).minimumScaleFactor(0.9)
                     } else {
-                        Text("Talk").font(.system(size: 18, weight: .medium))
+                        Text(model.learned ?? "Talk").font(.system(size: 18, weight: .medium)).lineLimit(1)
                     }
                 }
                 .foregroundStyle(Color(Ink.ink)).padding(.horizontal, 12).frame(maxWidth: .infinity).frame(height: 38)

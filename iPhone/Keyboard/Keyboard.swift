@@ -12,8 +12,11 @@ final class Keyboard: UIInputViewController {
     private lazy var microphone = WebMicrophone { [weak self] in self?.take($0) }
     private let speech = Speech()
     /// Their names, which the Mac puts in when it builds the app.
-    private let words = Words(file: Bundle.main.url(forResource: "words", withExtension: "txt") ?? URL(filePath: "/dev/null"))
-    private lazy var names = words.alikes()
+    private let bundled = Words(file: Bundle.main.url(forResource: "words", withExtension: "txt") ?? URL(filePath: "/dev/null"))
+    /// What this keyboard has learned itself, in Application Support of its own container.
+    private let learned = Words()
+    private lazy var known = HandFix.names(in: [learned, bundled])
+    private var fix = HandFix(), pause: Task<Void, Never>?
     private var people: [String] = [], isAttached = false
     private let dictionary = UITextChecker()
     /// What is never a slip: their names, and the short forms that they have given to iOS.
@@ -62,7 +65,7 @@ final class Keyboard: UIInputViewController {
                 self?.own.merge(entries.map { ($0.0.lowercased(), $0.1) }) { mine, _ in mine }
             }
         }
-        own = Dictionary(words.all.filter { !$0.contains(" ") }.map { ($0.lowercased(), $0) }) { first, _ in first }
+        own = byTyping(known.all)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -92,6 +95,8 @@ final class Keyboard: UIInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isVisible = false
+        goOn()
+        (fix, pause) = (HandFix(), nil)
         guard talk == nil, model.state.isListening else { return }
         let id = UUID()
         // At once, because iOS stops a keyboard soon after this.
@@ -103,6 +108,7 @@ final class Keyboard: UIInputViewController {
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
         look()
+        if around.isEmpty { show(fix.emptied(known, into: learned)) }
     }
 
     /// Sees what stands before the cursor: whether a sentence begins, and whether the last text can still be taken back.
@@ -140,8 +146,11 @@ final class Keyboard: UIInputViewController {
             (lastSpace, model.page) = (.now, .letters)
         case .press(.enter):
             repair(before: "\n")
+            // It may be sent with this, and then the field is empty.
+            notice()
             proxy.insertText("\n")
             model.page = .letters
+            return look()
         case .press(.delete): if !takeBack() { proxy.deleteBackward() }
         case .deleteWord: for _ in 0..<Typing.lengthOfTheLastWord(in: proxy.documentContextBeforeInput) { proxy.deleteBackward() }
         case .moveCursor(let steps): return proxy.adjustTextPosition(byCharacterOffset: steps)
@@ -152,6 +161,7 @@ final class Keyboard: UIInputViewController {
             model.shift = model.shift == .locked ? .off : .now < lastShift + .milliseconds(350) ? .locked : model.shift == .off ? .once : .off
             return lastShift = .now
         }
+        notice()
         look()
     }
 
@@ -196,8 +206,47 @@ final class Keyboard: UIInputViewController {
     private func undo() {
         guard model.canUndo else { return }
         for _ in last { textDocumentProxy.deleteBackward() }
-        last = ""
+        (last, fix) = ("", HandFix())
         look()
+    }
+
+    // MARK: - Learning
+
+    private var around: String { (textDocumentProxy.documentContextBeforeInput ?? "") + (textDocumentProxy.documentContextAfterInput ?? "") }
+
+    /// After a change with these keys. A while without another one means that somebody is done, and a longer one right behind a letter,
+    /// where a name may only be half typed.
+    private func notice() {
+        fix.changed(to: around)
+        pause?.cancel()
+        let isInAWord = textDocumentProxy.documentContextBeforeInput?.last?.isLetter == true
+        pause = Task {
+            try? await Task.sleep(for: .seconds(isInAWord ? 10 : 3))
+            if !Task.isCancelled { goOn() }
+        }
+    }
+
+    private func goOn() {
+        pause?.cancel()
+        show(fix.goOn(known, into: learned))
+    }
+
+    /// Takes over what was just learned, and says for a moment which names are new.
+    private func show(_ new: [String]?) {
+        guard let new else { return }
+        known = HandFix.names(in: [learned, bundled])
+        guard !new.isEmpty else { return }
+        own.merge(byTyping(new)) { _, new in new }
+        let message = "Learned \(new.joined(separator: ", "))"
+        model.learned = message
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if model.learned == message { model.learned = nil }
+        }
+    }
+
+    private func byTyping(_ names: [String]) -> [String: String] {
+        Dictionary(names.filter { !$0.contains(" ") }.map { ($0.lowercased(), $0) }) { first, _ in first }
     }
 
     // MARK: - Talking
@@ -206,6 +255,7 @@ final class Keyboard: UIInputViewController {
         if model.state.isListening { return end() }
         guard model.state != .working else { return }
         guard hasFullAccess else { return model.state = .trouble("Switch on “Allow Full Access” for Downstroke in Settings, Keyboards") }
+        goOn()
         // After a pause it goes on with what was said before.
         let before = model.state == .kept ? model.words : ""
         Line.settings.staysOn ? beginInApp(after: before) : beginHere(after: before)
@@ -219,7 +269,7 @@ final class Keyboard: UIInputViewController {
         tap.prepare()
         (talk, isCancelled, model.words) = (nil, false, before)
         model.state = .opening
-        speech.begin(names: words.all + people, after: before) { [weak self] in self?.model.words = $0 }
+        speech.begin(names: known.all + people, after: before) { [weak self] in self?.model.words = $0 }
         microphone.start()
     }
 
@@ -228,7 +278,7 @@ final class Keyboard: UIInputViewController {
         (talk, isDone, model.words) = (id, false, before)
         model.state = .opening
         Line.clear(.said)
-        Line.tell(Line.Ask(id: id, what: .begin, names: Array((words.all + people).prefix(100)), before: before), at: .ask)
+        Line.tell(Line.Ask(id: id, what: .begin, names: Array((known.all + people).prefix(100)), before: before), at: .ask)
         Task {
             if await isAppThere() { return }
             // It begins as soon as it is in front, and goes on when they are back.
@@ -347,7 +397,7 @@ final class Keyboard: UIInputViewController {
     private func write(_ heard: String) {
         model.words = ""
         guard !heard.isEmpty else { return }
-        let proxy = textDocumentProxy, names = names
+        let proxy = textDocumentProxy, names = known.alikes
         var text = PhoneTidy.tidied(heard, names: names)
         // A message of one sentence has no full stop.
         if proxy.returnKeyType == .send, text.hasSuffix("."), !text.dropLast().contains(where: { ".?!".contains($0) }) { text.removeLast() }
@@ -356,6 +406,7 @@ final class Keyboard: UIInputViewController {
         }
         proxy.insertText(text)
         (last, typed) = (text, "")
+        fix.wrote(text)
         look()
     }
 }
